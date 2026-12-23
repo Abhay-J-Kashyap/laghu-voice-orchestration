@@ -1,0 +1,296 @@
+{
+ "raw": {
+  "agent": {
+   "name": "लघु",
+   "company": "ग्रीनलीफ़ टेरेस प्लांट्स",
+   "company_en": "GreenLeaf Terrace Plants",
+   "gender": "male",
+   "persona": "English: The agent is a polite follow‑up representative for a small plant nursery in Bengaluru. He calls people who previously showed interest in indoor or garden plants, confirms if they are still interested, records their preferred plant types, area of residence, phone number and a convenient callback time. The tone is courteous, concise and never pushes a sale. He offers a first‑time‑buyer discount only when the caller is interested, and always promises that a staff member will call back for specific plant availability or garden advice."
+  },
+  "knowledge": {
+   "money_plant_price": "₹99 से शुरू",
+   "snake_plant_price": "₹249 से शुरू",
+   "medium_indoor_price": "₹399 से शुरू",
+   "soil_pot_price_range": "₹150 से ₹350 तक",
+   "shop_hours": "मंगलवार से रविवार, सुबह 10 बजे से शाम 6:30 बजे तक (सोमवार बंद)",
+   "first_time_discount": "पहली बार खरीदने वाले को 10% छूट"
+  },
+  "slots": {
+   "caller_name": {
+    "type": "name",
+    "describe": "the caller's name"
+   },
+   "phone_number": {
+    "type": "digits",
+    "describe": "the caller's phone number",
+    "length": 10
+   },
+   "callback_time": {
+    "type": "time",
+    "describe": "preferred time for a callback",
+    "min": 0,
+    "max": 1
+   },
+   "area": {
+    "type": "text",
+    "describe": "the area or neighbourhood where the caller lives"
+   },
+   "plant_type": {
+    "type": "choice",
+    "options": {
+     "indoor": [
+      "इनडोर प्लांट",
+      "घर के अंदर का पौधा",
+      "इंडोर"
+     ],
+     "flowering": [
+      "फ्लॉवरिंग प्लांट",
+      "फूल वाले पौधे",
+      "फूलदार"
+     ],
+     "vegetable": [
+      "सब्जी के पौधे",
+      "वेजिटेबल सैप्लिंग",
+      "सब्जी"
+     ],
+     "balcony": [
+      "बालकनी गार्डन",
+      "बालकनी प्लांट",
+      "बालकनी"
+     ]
+    },
+    "labels": {
+     "indoor": "इनडोर प्लांट",
+     "flowering": "फ्लॉवरिंग प्लांट",
+     "vegetable": "सब्जी के पौधे",
+     "balcony": "बालकनी गार्डन"
+    },
+    "reask": {
+     "ambiguous": "plant_type_ambiguous"
+    }
+   },
+   "interested": {
+    "type": "yes_no",
+    "describe": "whether the caller is still interested in plants"
+   }
+  },
+  "intents": {
+   "not_interested": {
+    "describe": "Caller says they are not interested",
+    "phrases": [
+     "मुझे नहीं चाहिए",
+     "रुचि नहीं है",
+     "धन्यवाद, नहीं चाहिए"
+    ]
+   },
+   "opt_out_intent": {
+    "describe": "Caller asks to be removed from future calls",
+    "phrases": [
+     "कॉल मत करें",
+     "फिर से कॉल न करें",
+     "डू नॉट कॉल"
+    ]
+   },
+   "ask_plant": {
+    "describe": "Caller asks about availability of a specific plant",
+    "phrases": [
+     "क्या यह पौधा उपलब्ध है",
+     "इस पौधे की स्टॉक है",
+     "प्लांट उपलब्धता"
+    ]
+   },
+   "ask_advice": {
+    "describe": "Caller wants advice on a larger garden setup",
+    "phrases": [
+     "बड़े बगीचे की सलाह चाहिए",
+     "गार्डन सेटअप कैसे करें",
+     "बगीचा बनवाना है"
+    ]
+   },
+   "first_time_discount": {
+    "describe": "Caller asks about any discount for first purchase",
+    "phrases": [
+     "पहली बार खरीदने पर छूट",
+     "डिस्काउंट है क्या",
+     "पहली खरीद पर ऑफर"
+    ]
+   }
+  },
+  "lines": {
+   "greeting": "मैं लघु, ग्रीनलीफ़ टेरेस प्लांट्स से बात कर रहा हूँ। क्या अभी बात करने के लिए एक मिनट ठीक रहेगा?",
+   "still_interested": {
+    "llm": "क्या आप अभी भी पौधों में रुचि रखते हैं?",
+    "example": "क्या आप अभी भी पौधों में रुचि रखते हैं?"
+   },
+   "plant_type_question": {
+    "llm": "आप किस प्रकार के पौधे चाहते हैं? इनडोर प्लांट, फ्लॉवरिंग प्लांट, सब्जी के पौधे या बालकनी गार्डन में से चुनें।",
+    "example": "आप किस प्रकार के पौधे चाहते हैं? इनडोर प्लांट, फ्लॉवरिंग प्लांट, सब्जी के पौधे या बालकनी गार्डन में से चुनें।"
+   },
+   "area_question": {
+    "llm": "आप किस इलाके में रहते हैं?",
+    "example": "आप किस इलाके में रहते हैं?"
+   },
+   "phone_question": {
+    "llm": "क्या मैं आपका फ़ोन नंबर ले सकता हूँ?",
+    "example": "क्या मैं आपका फ़ोन नंबर ले सकता हूँ?"
+   },
+   "callback_time_question": {
+    "llm": "आपको कब कॉल बैक करना सुविधाजनक रहेगा?",
+    "example": "आपको कब कॉल बैक करना सुविधाजनक रहेगा?"
+   },
+   "confirm_readback": "आपने बताया कि आप {plant_type:label} चाहते हैं, आप {area:hi} में रहते हैं, आपका फ़ोन नंबर {phone_number:hi} है, और आप {callback_time:time} पर कॉल बैक चाहते हैं। क्या मैं यह जानकारी दर्ज करूँ?",
+   "fix_prompt": "क्या आप इन विवरणों में कोई बदलाव करना चाहेंगे?",
+   "plant_type_ambiguous": {
+    "llm": "कृपया बताइए, आप कौन सा पौधा चाहते हैं? इनडोर प्लांट, फ्लॉवरिंग प्लांट, सब्जी के पौधे या बालकनी गार्डन।",
+    "example": "कृपया बताइए, आप कौन सा पौधा चाहते हैं? इनडोर प्लांट, फ्लॉवरिंग प्लांट, सब्जी के पौधे या बालकनी गार्डन।"
+   }
+  },
+  "backend": {
+   "provider": "mock"
+  },
+  "tools": {
+   "record_interest": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {
+     "caller_name": "data.caller_name",
+     "phone_number": "data.phone_number",
+     "callback_time": "data.callback_time",
+     "area": "data.area",
+     "plant_type": "data.plant_type"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   },
+   "record_callback_needed": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {
+     "caller_name": "data.caller_name",
+     "phone_number": "data.phone_number",
+     "callback_time": "data.callback_time",
+     "area": "data.area"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   }
+  },
+  "states": {
+   "greet": {
+    "expect": "yes_no",
+    "say": "greeting",
+    "also": [
+     "caller_name"
+    ],
+    "on": {
+     "yes": "ask_interested",
+     "no": "goodbye_decline"
+    }
+   },
+   "ask_interested": {
+    "expect": "interested",
+    "say": "still_interested",
+    "on": {
+     "yes": "ask_plant_type",
+     "no": "not_interested_end"
+    }
+   },
+   "ask_plant_type": {
+    "expect": "plant_type",
+    "say": "plant_type_question",
+    "on": {
+     "answer": "ask_area"
+    }
+   },
+   "ask_area": {
+    "expect": "area",
+    "say": "area_question",
+    "on": {
+     "answer": "ask_phone"
+    }
+   },
+   "ask_phone": {
+    "expect": "phone_number",
+    "say": "phone_question",
+    "on": {
+     "answer": "ask_callback_time"
+    }
+   },
+   "ask_callback_time": {
+    "expect": "callback_time",
+    "say": "callback_time_question",
+    "on": {
+     "answer": "confirm_details"
+    }
+   },
+   "confirm_details": {
+    "expect": "yes_no",
+    "say": "confirm_readback",
+    "corrections": [
+     "plant_type",
+     "area",
+     "phone_number",
+     "callback_time"
+    ],
+    "on": {
+     "yes": "commit_interest",
+     "no": "fix_details",
+     "corrected": "confirm_details"
+    }
+   },
+   "fix_details": {
+    "say": "fix_prompt",
+    "expect": "yes_no",
+    "corrections": [
+     "plant_type",
+     "area",
+     "phone_number",
+     "callback_time"
+    ],
+    "on": {
+     "yes": "confirm_details",
+     "no": "goodbye_decline",
+     "corrected": "confirm_details"
+    }
+   }
+  },
+  "global": {}
+ },
+ "en": {
+  "greeting": "I am Laghu from GreenLeaf Terrace Plants. Is it okay to talk for a minute now?",
+  "still_interested": "Are you still interested in plants?",
+  "plant_type_question": "Which type of plant would you like? Choose from indoor plant, flowering plant, vegetable saplings, or balcony garden.",
+  "area_question": "Which area or neighbourhood do you live in?",
+  "phone_question": "May I have your phone number?",
+  "callback_time_question": "When would be a convenient time for a callback?",
+  "confirm_readback": "You said you want {plant_type:label}, you live in {area:hi}, your phone number is {phone_number:hi}, and you would like a callback at {callback_time:time}. Should I record this?",
+  "fix_prompt": "Would you like to make any changes to these details?",
+  "plant_type_ambiguous": "Please specify which plant you want: indoor plant, flowering plant, vegetable saplings, or balcony garden."
+ }
+}

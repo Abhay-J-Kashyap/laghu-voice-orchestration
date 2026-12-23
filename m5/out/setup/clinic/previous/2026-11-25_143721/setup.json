@@ -1,0 +1,14 @@
+{
+ "ok": true,
+ "errors": [],
+ "warnings": [
+  "knowledge Dr. Mehra schedule: lists 3 things without saying how many (\"3 plans\" lets the agent say the count)",
+  "knowledge Dr. Khan schedule: lists 4 things without saying how many (\"4 plans\" lets the agent say the count)",
+  "knowledge Dr. Iyer schedule: lists 3 things without saying how many (\"3 plans\" lets the agent say the count)"
+ ],
+ "check_rounds": 2,
+ "minutes": 15.4,
+ "requests": 4,
+ "test_calls": 8,
+ "passed": 8
+}

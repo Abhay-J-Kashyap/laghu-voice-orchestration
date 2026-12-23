@@ -1,4 +1,5 @@
-"""Milestone 5's simulated calls: a spec, its description, a fresh set of 8 callers, N runs each.
+"""Milestone 5's simulated calls: a spec, its description, a fresh set of 8 callers (and, with the spec's
+<name>.plan.json beside it, one rule caller per check and trigger: Amendment 16), N runs each.
 
     python m5/simulate.py agents/mba_admissions.yaml m5/use_cases/mba.md            # development: 1 run each
     python m5/simulate.py agents/x.yaml held_out/x.md --runs 2 --label judged        # the judged run (16 calls)
@@ -20,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 
 from laghu_voice.dialog.spec import load_spec  # noqa: E402
 from laghu_voice.services.paced import DailyLimit  # noqa: E402
-from laghu_voice.setup.simulate import Persona, judge, run_call, summary, write_personas  # noqa: E402
+from laghu_voice.setup.simulate import Persona, judge, prepare, run_call, summary, write_personas  # noqa: E402
 from laghu_voice.setup.tool import build_clients  # noqa: E402
 
 
@@ -33,12 +34,17 @@ async def main_async(a) -> None:
     personas_path = out_dir / f"{a.label}_personas.json"
     description = Path(a.description).read_text(encoding="utf-8")
     setup_llm, agent_llm, caller_llm = build_clients()
+    # Amendment 16: with the plan approve put beside the spec, one rule caller per rule too, and every caller's facts
+    # fitted to the plan on the day of its call
+    plan_path = Path(a.spec).with_suffix(".plan.json")
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))["plan"] if plan_path.exists() else None
     try:
         if personas_path.exists():
             personas = [Persona(**p) for p in json.loads(personas_path.read_text(encoding="utf-8"))]
         else:
             # a separate request from the ones setup used, so these callers are new to the spec
-            personas = await write_personas(setup_llm, description, spec, seed=f"Fresh callers for run '{a.label}'.")
+            personas = await write_personas(setup_llm, description, spec, seed=f"Fresh callers for run '{a.label}'.",
+                                            plan=plan)
             personas_path.write_text(json.dumps([p.__dict__ for p in personas], ensure_ascii=False, indent=1),
                                      encoding="utf-8")
         done = set()
@@ -54,7 +60,7 @@ async def main_async(a) -> None:
                 if (p.id, run) in done or (only and p.id not in only):
                     continue
                 print(f"{name} {p.id} ({p.kind}) run {run} ...", flush=True)
-                rec, agent, dlm = await run_call(spec, name, agent_llm, caller_llm, p, run)
+                rec, agent, dlm = await run_call(spec, name, agent_llm, caller_llm, prepare(spec, plan, p), run)
                 rec.verdict = judge(spec, rec, agent, dlm)
                 row = rec.__dict__
                 rows.append(row)

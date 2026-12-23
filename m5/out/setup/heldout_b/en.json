@@ -1,0 +1,13 @@
+{
+ "greeting": "I am Laghu from GreenLeaf Terrace Plants. Is it okay to talk for a minute now?",
+ "still_interested": "Are you still interested in plants?",
+ "plant_type_question": "Which type of plant would you like? Choose from indoor plant, flowering plant, vegetable saplings, or balcony garden.",
+ "area_question": "Which area or neighbourhood do you live in?",
+ "phone_question": "May I have your phone number?",
+ "callback_time_question": "When would be a convenient time for a callback?",
+ "confirm_readback": "You said you want {plant_type:label}, live in {area:hi}, phone number {phone_number:digits}, and prefer a callback at {callback_time:time}. Shall I record this?",
+ "fix_prompt": "Do you want to go ahead, or leave it for now? If you want to change anything, please tell me.",
+ "plant_type_ambiguous": "Please specify which plant you want: indoor plant, flowering plant, vegetable saplings, or balcony garden.",
+ "not_interested_line": "Thank you, have a nice day.",
+ "recorded_success": "Thank you, your details have been recorded. We will contact you soon."
+}

@@ -555,6 +555,17 @@ def date_words(d: date) -> str:
 
 # ---------------------------------------------------------------------------------------------- amounts, tenure
 
+def in_date(toks: list[str], q) -> bool:
+    """Is this number part of a date ("शनिवार अट्ठाईस नवंबर": next to a month, or right after a weekday)?"""
+    return (q.start > 0 and (toks[q.start - 1] in MONTH_WORDS or toks[q.start - 1] in WEEKDAY_WORDS)) or \
+        (q.end < len(toks) and toks[q.end] in MONTH_WORDS)
+
+
+def numbers_outside_dates(text: str) -> list:
+    toks = tokens(text, keep_breaks=True)
+    return [q for q in quantities(text) if not in_date(toks, q)]
+
+
 def find_amount(text: str, minimum: int = 1000) -> int | None:
     """The first sum of money in the text (a number not followed by months, years or percent, and not part of a
     date: "बारह अप्रैल उन्नीस सौ अठासी" is no amount)."""
@@ -772,10 +783,13 @@ def yes_no(text: str, max_tokens: int = 6) -> str | None:
     if _has(toks, NO):
         return "no"
     if _has(toks, YES):
+        if set(toks) & _TAKES_BACK or any(t.startswith(_CHANGE_STEMS) for t in toks):
+            return None          # "हाँ पर दिन बदलना है": yes, but... (it booked the old day): the LLM reads it
         return "yes"
     return None
 
 
+_CHANGE_STEMS = (norm("बदल"), norm("गलत"))
 _LEAD_YES = {norm(w) for w in ["हाँ", "हां", "हा", "जी", "बिल्कुल", "बिलकुल", "ज़रूर", "जरूर", "ठीक", "ओके"]}
 _TAKES_BACK = {norm(w) for w in ["लेकिन", "मगर", "पर", "परंतु", "बाद", "कभी", "बिज़ी", "व्यस्त"]}
 

@@ -1,0 +1,34 @@
+[
+ {
+  "q": "What is the exact script or key phrases you want the agent to use when greeting the caller?",
+  "a": "Greet the caller politely and say we're calling from GreenLeaf Terrace Plants, a plant nursery in Bengaluru. Say we're following up because they enquired earlier about plants or setting up a home garden. Ask if it's a good time to talk for a minute. Don't say \"namaste\". Keep the greeting short, with no sales pitch, and ask nothing else in the first line."
+ },
+ {
+  "q": "Are there any specific compliance or privacy policies for recording phone numbers and preferences?",
+  "a": "Please ask the caller"
+ },
+ {
+  "q": "Do you have a maximum number of follow‑up call attempts or a time window for callbacks?",
+  "a": "5 follow up call attempts with a time window of 1 day for callbacks"
+ },
+ {
+  "q": "Should the agent offer any promotional discounts or loyalty points during the call?",
+  "a": "offer a discount if the customer is a first time buyer"
+ },
+ {
+  "q": "Is there a defined process for escalating a call to a human staff member (e.g., after how many questions or requests)?",
+  "a": "No fixed question count. The agent doesn't escalate to a live person during the call, because nobody is available to take it over. Instead, if the caller asks whether a specific plant is in stock, or wants advice on a larger garden setup, the agent says someone from the shop will call back, and records the caller's phone number and a good time to call. It never promises that a plant is available. If the caller asks for a person, or is upset or confused, the agent says staff will call them back, takes the number and time, and ends the call politely. If the caller isn't interested, the agent thanks them and ends the call without trying to convince them."
+ },
+ {
+  "q": "Do you need the agent to log the call outcome in a particular system or format?",
+  "a": "No particular system. Just record the outcome of each call so the shop staff can follow up. For each call, save one of: interested (with the preferred plants, the area, the phone number and the best time for a callback), callback needed (the caller asked about a specific plant or a larger garden setup, with the phone number and a good time), or not interested. Keep it to those fields. No CRM or special format is needed."
+ },
+ {
+  "q": "Are there any do‑not‑call or opt‑out preferences you must respect?",
+  "a": "Yes. If the caller says they aren't interested, the agent thanks them and ends the call, with no attempt to convince them. If the caller asks us to stop calling or not to call again, the agent apologises briefly, says we won't call again, and ends the call. The outcome is recorded as not interested, with a note that they asked not to be called. The agent never asks for a callback time or phone number from someone who has opted out. We don't have a separate do-not-call list to check before dialling."
+ },
+ {
+  "q": "What time zone should the agent assume when asking for a callback time?",
+  "a": "Indian Standard Time"
+ }
+]

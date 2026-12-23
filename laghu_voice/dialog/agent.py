@@ -105,6 +105,8 @@ class Agent:
         self.volunteered_now: set[str] = set()  # ... given in this turn
         self.skipped: list[str] = []           # slots whose question was skipped because they were already given
         self.time_seen: set = set()            # every value a time slot held: each was read back
+        # has a tool that commits gone through? None for a spec without one: then nothing is checked
+        self.committed: bool | None = False if any(t.commits for t in spec.tools.values()) else None
         self._hint: str | None = None          # the rules' reading of a turn the LLM also reads (for its details)
         self.last_caller_text = ""
         self._last_said: tuple[str, str] = ("", "")
@@ -258,7 +260,9 @@ class Agent:
     def _volunteer_llm(self, st: State, ex: Extraction) -> None:
         for s in self._open(st):
             q = s.from_llm(ex.fields)
-            if q.value is not None:
+            # only if the turn says something of the kind: for "मैं विक्रम मेहता हूँ" the LLM also returned age 0,
+            # the age question was skipped and "उम्र शून्य वर्ष" read back (clinic, 2026-11-25)
+            if q.value is not None and _mentions(s, self.last_caller_text, self.today):
                 self._set(s.name, q.value, q.extra or None)
                 self.volunteered.add(s.name)
                 self.volunteered_now.add(s.name)
@@ -292,7 +296,15 @@ class Agent:
             return "unclear", None, None
         self._step["path"] = "llm"
         ex = await self._extract(st, masked, heard)
+        # what the LLM read, kept in the step so a failed call shows why (private slots never reach it)
+        self._step["read"] = {"intent": ex.intent, **{k: v for k, v in (ex.fields or {}).items()
+                                                      if v not in (None, "") and k != "reply"}}
         event, line = self._from_llm(st, ex)
+        if event == "no" and st.expect == "yes_no" and plain_yes(text):
+            # "हाँ सही है अब स्लैट बुक कर दीजिए" at the read-back was read as no twice (clinic, 2026-11-25). A turn that
+            # starts with a yes and takes nothing back (no "नहीं", "लेकिन", "बदलना", "बाद में"...) isn't a no.
+            self._step["llm_overruled"] = "no"
+            event, line = "yes", None
         if self._hint and event in ("unclear", "reask", "answer"):
             # the rules read a yes or an answer and sent the turn on only for its details: if the LLM can't place
             # the whole turn, the rules' reading stands ("हां बात कर सकता हूँ आप बताइए क्या चाहिए" is a yes)
@@ -438,7 +450,7 @@ class Agent:
     def _also_llm(self, st: State, ex: Extraction) -> None:
         for name in st.also:
             q = self.spec.slots[name].from_llm(ex.fields)
-            if q.value is not None:
+            if q.value is not None and _mentions(self.spec.slots[name], self.last_caller_text, self.today):
                 self._set(name, q.value, q.extra or None)
 
     def turn_complete(self, text: str) -> bool:
@@ -621,6 +633,8 @@ class Agent:
         vars = {**self._vars(), **{k: v for k, v in st.with_.items()}}
         o = await self.tools.run(tool, vars, trace_id=f"{self.call_id}-{len(self.tool_log)}")
         self.tool_log.append(o.result)
+        if tool.commits and o.event in tool.done_events:
+            self.committed = True             # from here on the agent may say it is booked
         for name, v in o.saved.items():
             opt = tool.save[name] if isinstance(tool.save[name], dict) else {}
             if name in self.spec.slots:
@@ -780,7 +794,7 @@ class Agent:
                 masked = " ".join(s for s in said_masked if s)
                 self.history.append(f"Agent: {masked}")
                 self._last_said = (text, masked)
-                problems = check_spoken(text, secrets=self.secrets())
+                problems = check_spoken(text, secrets=self.secrets(), committed=self.committed)
                 if problems:
                     self.problems += problems
                     log.error("spoken-text check failed: %s", problems)
@@ -824,7 +838,7 @@ class Agent:
         try:
             async for piece in source:
                 for s in seg.feed(piece):
-                    g = check_answer(s, allowed)
+                    g = check_answer(s, allowed, self.committed)
                     if not g.ok:
                         record.update(ok=False, reasons=g.reasons, rejected=s)
                         break
@@ -836,7 +850,7 @@ class Agent:
                     break
             else:
                 for s in seg.flush():
-                    g = check_answer(s, allowed)
+                    g = check_answer(s, allowed, self.committed)
                     if not g.ok:
                         record.update(ok=False, reasons=g.reasons, rejected=s)
                         break
@@ -892,13 +906,25 @@ def _mentions(slot, text: str, today: date) -> bool:
         days, named = hindi.day_ahead(text, today)
         return named or read_time(text, today) is not None
     if slot.type in ("number", "money", "duration"):
-        return bool(hindi.quantities(text)) or bool(set(hindi.tokens(text)) & _NONE_WORDS)
+        return bool(hindi.numbers_outside_dates(text)) or bool(set(hindi.tokens(text)) & _NONE_WORDS)
     if slot.type == "choice":
         return bool(slot.option_spans(text)) or any(hindi.norm(lab) in hindi.norm(text) for lab in slot.labels.values())
     return True                                    # a name or a city: the LLM's reading is all there is
 
 
 _NONE_WORDS = {hindi.norm(w) for w in ["कोई", "शून्य", "ज़ीरो", "जीरो"]}
+# words that take a yes back, or put it off: after any of them a leading "हाँ" is no plain yes
+_TAKE_BACK = {hindi.norm(w) for w in ["नहीं", "न", "ना", "मत", "लेकिन", "पर", "मगर", "परंतु", "किंतु", "बाद", "रुको",
+                                       "रुकिए", "रुकें", "ठहरो", "ठहरिए", "कैंसल", "रद्द", "गलत", "ग़लत"]}
+_TAKE_BACK_STEMS = tuple(hindi.norm(w) for w in ["बदल", "सोच", "रुक", "ठहर"])
+
+
+def plain_yes(text: str) -> bool:
+    """Starts with a yes ("हाँ सही है ...") and has no word that takes it back or puts it off."""
+    if not hindi.leading_yes(text):
+        return False
+    toks = hindi.tokens(text)
+    return not any(t in _TAKE_BACK or t.startswith(_TAKE_BACK_STEMS) for t in toks)
 
 
 _GOES_ON = {hindi.norm(w) for w in ["या", "और", "लेकिन", "पर", "तो", "कि", "मतलब", "अः", "अ", "उम", "उम्म",

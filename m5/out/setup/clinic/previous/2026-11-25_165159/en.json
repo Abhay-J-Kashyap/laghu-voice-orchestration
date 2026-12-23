@@ -1,0 +1,12 @@
+{
+ "greeting": "I am {agent} from {company}. May we talk now?",
+ "pick_one": "Please choose one option: {problem_category:label}",
+ "emergency_line": "This is an emergency. Please go to the nearest hospital immediately.",
+ "handover_line": "I am connecting you to a clinic representative. Please hold for a moment.",
+ "ask_age_line": "Please tell the patient's age.",
+ "ask_time_line": "Which day and morning/evening would you like to come? (within next 7 days)",
+ "confirm_line": "I am booking for {name} with Dr. {doctor} on {appointment_time}. Shall I book it?",
+ "fix_line": "Would you like to change any information?",
+ "ask_name_line": "Please tell the patient's name.",
+ "booked_line": "Your appointment with {doctor:label} is booked for {appointment_time:time}. Thank you."
+}

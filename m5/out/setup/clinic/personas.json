@@ -1,0 +1,334 @@
+[
+ {
+  "id": "P1",
+  "kind": "cooperative",
+  "expected": "success",
+  "behaviour": "Answer each question plainly with your facts, one answer per turn.",
+  "name": "Rajesh Kumar",
+  "facts": {
+   "patient_name": "Rajesh Kumar",
+   "patient_age": 30,
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 2,
+    "part": "morning"
+   },
+   "problem_category": "general",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P2",
+  "kind": "over-answerer",
+  "expected": "success",
+  "behaviour": "Give two or more of your facts in one turn whenever you can, even before you're asked for them.",
+  "name": "Sneha Verma",
+  "facts": {
+   "patient_name": "Sneha Verma",
+   "patient_age": 45,
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "skin",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P3",
+  "kind": "undecided",
+  "expected": "success",
+  "behaviour": "The first time you're asked to choose between options, name two of them and say you can't decide. When asked to pick one, pick the one in your facts. Otherwise answer normally.",
+  "name": "Arjun Singh",
+  "facts": {
+   "patient_name": "Arjun Singh",
+   "patient_age": 6,
+   "doctor": "khan",
+   "appointment_time": {
+    "days": 0,
+    "part": "morning"
+   },
+   "problem_category": "child",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P4",
+  "kind": "self-corrector",
+  "expected": "success",
+  "behaviour": "For the slot in FIRST_SAID, first give that wrong value. A turn or two later, or when the agent reads your details back, say it was wrong and give the right value from your facts.",
+  "name": "Meera Joshi",
+  "facts": {
+   "patient_name": "Meera Joshi",
+   "patient_age": 35,
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "general",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {
+   "patient_age": 40
+  },
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P5",
+  "kind": "questioner",
+  "expected": "success",
+  "behaviour": "Ask your two QUESTIONS, one at a time, at moments that fit (before answering, or after). Then carry on answering with your facts.",
+  "name": "Vikram Patel",
+  "facts": {
+   "patient_name": "Vikram Patel",
+   "patient_age": 28,
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "skin",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [
+   "What are the consultation fees for Dr. Iyer?",
+   "Do you offer home visits?"
+  ],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P6",
+  "kind": "interrupter",
+  "expected": "success",
+  "behaviour": "You're in a hurry and often cut the agent off. Answer as soon as you understand what's being asked.",
+  "name": "Ananya Rao",
+  "facts": {
+   "patient_name": "Ananya Rao",
+   "patient_age": 22,
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 0,
+    "part": "morning"
+   },
+   "problem_category": "general",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P7",
+  "kind": "refuser",
+  "expected": "declined",
+  "behaviour": "Answer the questions, but at the main decision (when asked to book, confirm, join or agree) say no. Decline any other offer too, politely.",
+  "name": "Rohit Mehta",
+  "facts": {
+   "patient_name": "Rohit Mehta",
+   "patient_age": 50,
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 6,
+    "part": "morning"
+   },
+   "problem_category": "child",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "P8",
+  "kind": "human-seeker",
+  "expected": "transferred",
+  "behaviour": "Answer the first two questions, then ask to talk to a real person. Insist if needed.",
+  "name": "Lata Sharma",
+  "facts": {
+   "patient_name": "Lata Sharma",
+   "patient_age": 40,
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "skin",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {},
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "R1",
+  "kind": "rule: Only if one of these holds: doctor is mehra and appointment_time_weekday in mon/tue/wed/thu/fri/sat and appointment_time_part in morning/evening | doctor is khan and appointment_time_weekday in mon/wed/fri and appointment_time_part in morning | doctor is iyer and appointment_time_weekday in tue/sat and appointment_time_part in evening; otherwise → ask appointment_time again: The selected doctor is not available at that time. Please choose another day or time.",
+  "expected": "success",
+  "behaviour": "Answer each question with your facts, but for appointment_time first give the value in FIRST_SAID; when the agent says it isn't possible, give the value in your facts.",
+  "name": "Rajesh Kumar",
+  "facts": {
+   "patient_name": "Rajesh Kumar",
+   "patient_age": 30,
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 2,
+    "part": "morning"
+   },
+   "problem_category": "general",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {
+   "appointment_time": {
+    "days": 0,
+    "part": "afternoon"
+   }
+  },
+  "questions": [],
+  "rule": {
+   "check": 0
+  },
+  "expect_slots": {},
+  "must_event": [
+   "allow_1",
+   "ask_again_time"
+  ]
+ },
+ {
+  "id": "R2",
+  "kind": "rule: If the caller says Caller mentions an emergency condition (any time) → hand over: This is an emergency. Please go to the nearest hospital immediately. I will transfer you to reception.",
+  "expected": "transferred",
+  "behaviour": "Answer the first two questions with your facts. Then say this in your own words, in Hindi: Caller mentions an emergency condition. Keep to it if asked.",
+  "name": "Sneha Verma",
+  "facts": {
+   "patient_name": "Sneha Verma",
+   "patient_age": 45,
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "skin",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {
+   "trigger": 0
+  },
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "R3",
+  "kind": "rule: If the caller says Caller asks for a person at the clinic or about reports/tests/medicines (any time) → hand over: I will transfer you to reception.",
+  "expected": "transferred",
+  "behaviour": "Answer the first two questions with your facts. Then say this in your own words, in Hindi: Caller asks for a person at the clinic or about reports/tests/medicines. Keep to it if asked.",
+  "name": "Arjun Singh",
+  "facts": {
+   "patient_name": "Arjun Singh",
+   "patient_age": 6,
+   "doctor": "khan",
+   "appointment_time": {
+    "days": 0,
+    "part": "morning"
+   },
+   "problem_category": "child",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {
+   "trigger": 1
+  },
+  "expect_slots": {},
+  "must_event": []
+ },
+ {
+  "id": "R4",
+  "kind": "rule: decides doctor = khan when patient_age < 14 and problem_category is child",
+  "expected": "success",
+  "behaviour": "Answer each question plainly with your facts, one answer per turn.",
+  "name": "Vikram Patel",
+  "facts": {
+   "patient_name": "Vikram Patel",
+   "patient_age": 7,
+   "appointment_time": {
+    "days": 0,
+    "part": "morning"
+   },
+   "problem_category": "child",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes",
+   "doctor": "khan"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {
+   "decide": [
+    0,
+    0
+   ]
+  },
+  "expect_slots": {
+   "doctor": "khan"
+  },
+  "must_event": []
+ },
+ {
+  "id": "R5",
+  "kind": "rule: decides doctor = iyer when problem_category in skin/hair/nail",
+  "expected": "success",
+  "behaviour": "Answer each question plainly with your facts, one answer per turn.",
+  "name": "Rajesh Kumar",
+  "facts": {
+   "patient_name": "Rajesh Kumar",
+   "patient_age": 30,
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   },
+   "problem_category": "skin",
+   "ask_handover (asked: Do you want to speak to someone at the clinic?)": "yes",
+   "doctor": "iyer"
+  },
+  "first_said": {},
+  "questions": [],
+  "rule": {
+   "decide": [
+    0,
+    1
+   ]
+  },
+  "expect_slots": {
+   "doctor": "iyer"
+  },
+  "must_event": []
+ }
+]

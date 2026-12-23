@@ -1,0 +1,34 @@
+[
+ {
+  "q": "What is the preferred deadline or delivery date for the order?",
+  "a": "We don't take a delivery date on this call. Delivery is not promised here, and staff will confirm the pickup or delivery date and the timing when they call back. If the caller says they need it urgently or on the same day, the agent doesn't agree to it and says the shop manager will call back about it."
+ },
+ {
+  "q": "Do you require any special paper type or size for the printing?",
+  "a": "The agent doesn't take paper type or size details on this call. If the caller needs special paper, the agent doesn't quote or agree to anything and says the shop manager will call back about it. Regular jobs on standard paper need nothing more."
+ },
+ {
+  "q": "Will you need spiral binding, and if so, how many copies and what binding size?",
+  "a": "The agent only asks whether they also need spiral binding, yes or no. It doesn't ask for the number of copies or the binding size on this call. Spiral binding starts at ₹40, and the agent can say that. The final price, the copies and the size are confirmed by staff when they call back."
+ },
+ {
+  "q": "Is this order for a company, and do you have a company name and authorized contact number?",
+  "a": "The agent asks whether the order is for a company or for themselves. If it's for a company, the agent asks for the company name and the authorised person's contact number, and notes both. If it's for an individual, it asks for nothing more. A company quotation is not given on the call: the agent says the shop manager will call back with it."
+ },
+ {
+  "q": "Do you need any additional services such as lamination or stapling?",
+  "a": "No. The agent doesn't ask about lamination, stapling or other extras. We only offer printing, photocopying, scanning and spiral binding, and the agent only asks about scanning and spiral binding. If a caller asks for something else, the agent says staff will confirm it when they call back, and doesn't promise it."
+ },
+ {
+  "q": "What is the preferred payment method (cash, card, online transfer, etc.)?",
+  "a": "Payment isn't discussed on this call, and the agent doesn't ask for a payment method. If the caller asks, the agent says staff will explain payment when they call back."
+ },
+ {
+  "q": "Are there any urgent or same‑day delivery requirements for this job?",
+  "a": "The agent doesn't promise same-day or urgent delivery. If the caller says it's urgent or needs it the same day, the agent says the shop manager will call back about it before any date or price is confirmed, and notes it as a manager callback. If they don't mention urgency, the agent doesn't ask."
+ },
+ {
+  "q": "Do you have any discount codes or loyalty membership that should be applied?",
+  "a": "No. We have no discount codes or loyalty membership, and the agent doesn't offer or apply any discount. If the caller asks for one, the agent says it can't offer a discount on this call and that staff will confirm the final price when they call back."
+ }
+]

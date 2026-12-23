@@ -1,0 +1,218 @@
+{
+ "raw": {
+  "agent": {
+   "name": "लघु",
+   "company": "संजिवनी फ़ैमिली क्लिनिक",
+   "company_en": "Sanjeevani Family Clinic",
+   "gender": "male",
+   "persona": "English: The agent is a courteous male receptionist for Sanjeevani Family Clinic. He calls the caller by name, gathers patient details (name, age, problem or preferred doctor, and desired appointment day and time), suggests the appropriate doctor, reads back the appointment and books it. The tone is polite, helpful and concise, using respectful \"आप\" and short spoken Hindi sentences."
+  },
+  "knowledge": {
+   "Dr. Mehra schedule": "General physician, works Monday to Saturday 9 am‑1 pm and 5 pm‑8 pm",
+   "Dr. Khan schedule": "Paediatrician, works Monday, Wednesday, Friday 10 am‑2 pm",
+   "Dr. Iyer schedule": "Dermatologist, works Tuesday, Saturday 4 pm‑8 pm",
+   "Consultation fee Dr. Mehra": "500 rupees",
+   "Consultation fee Dr. Khan": "700 rupees",
+   "Consultation fee Dr. Iyer": "700 rupees",
+   "Follow‑up fee": "Free within 7 days of the original appointment",
+   "Payment methods": "Cash, UPI, cards",
+   "Home visits": "Not offered",
+   "Emergency instruction": "Go to the nearest hospital immediately",
+   "Booking confirmation": "Agent tells the day and time on the call; no SMS or WhatsApp",
+   "Reschedule/cancel policy": "Not allowed on this call; caller must contact reception during clinic hours"
+  },
+  "slots": {
+   "problem_category": {
+    "type": "choice",
+    "options": {
+     "child": [
+      "बच्चे का रोग",
+      "बाल रोग",
+      "बच्चे की समस्या"
+     ],
+     "skin": [
+      "त्वचा की समस्या",
+      "त्वचा रोग",
+      "बाल या नाखून की समस्या"
+     ],
+     "general": [
+      "सामान्य समस्या",
+      "सिर दर्द",
+      "बुखार",
+      "दर्द"
+     ]
+    },
+    "labels": {
+     "child": "बच्चे का रोग",
+     "skin": "त्वचा/बाल/नाखून",
+     "general": "सामान्य"
+    },
+    "reask": {
+     "ambiguous": "pick_one"
+    }
+   }
+  },
+  "intents": {
+   "emergency": {
+    "describe": "Caller mentions a medical emergency",
+    "phrases": [
+     "छाती में दर्द",
+     "सांस लेने में दिक्कत",
+     "भारी रक्तस्राव",
+     "इमरजेंसी",
+     "आपातकाल"
+    ]
+   },
+   "talk_to_person": {
+    "describe": "Caller asks to speak with a person at the clinic",
+    "phrases": [
+     "किसी से बात करना है",
+     "रिसेप्शन से बात करो",
+     "क्लिनिक में कोई मिलना है",
+     "किसी को बुलाओ"
+    ]
+   },
+   "report": {
+    "describe": "Caller asks about test reports",
+    "phrases": [
+     "रिपोर्ट",
+     "टेस्ट रिपोर्ट",
+     "परिणाम",
+     "रिपोर्ट देखना"
+    ]
+   },
+   "test_results": {
+    "describe": "Caller asks about test results",
+    "phrases": [
+     "टेस्ट परिणाम",
+     "परिणाम",
+     "रिपोर्ट"
+    ]
+   },
+   "medicines": {
+    "describe": "Caller asks about medicines",
+    "phrases": [
+     "दवा",
+     "मेडिसिन",
+     "औषधि",
+     "दवा की जानकारी"
+    ]
+   },
+   "reschedule": {
+    "describe": "Caller wants to reschedule an appointment",
+    "phrases": [
+     "फिर से बुक करना",
+     "समय बदलना",
+     "रिज़ेड्यूल",
+     "अपॉइंटमेंट बदलना"
+    ]
+   },
+   "cancel": {
+    "describe": "Caller wants to cancel an appointment",
+    "phrases": [
+     "कैंसल",
+     "रद्द करना",
+     "अपॉइंटमेंट रद्द"
+    ]
+   }
+  },
+  "lines": {},
+  "backend": {
+   "provider": "mock"
+  },
+  "tools": {
+   "suggest_doctor": {
+    "mock": [
+     {
+      "if": {
+       "problem_category": "child",
+       "patient_age": {
+        "lt": 14
+       }
+      },
+      "outcome": "ok",
+      "data": {
+       "doctor": "khan"
+      }
+     },
+     {
+      "if": {
+       "problem_category": "skin"
+      },
+      "outcome": "ok",
+      "data": {
+       "doctor": "iyer"
+      }
+     },
+     {
+      "if": {},
+      "outcome": "ok",
+      "data": {
+       "doctor": "mehra"
+      }
+     }
+    ],
+    "save": {
+     "doctor": "data.doctor"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": false
+   },
+   "book_appointment": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {
+     "appointment_time": "data.time",
+     "doctor": "data.doctor",
+     "patient_name": "data.name",
+     "patient_age": "data.age"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   }
+  },
+  "states": {
+   "emergency_handle": {
+    "say": "emergency_line",
+    "next": "goodbye"
+   },
+   "handover": {
+    "say": "handover_line",
+    "next": "handover"
+   }
+  },
+  "global": {
+   "emergency": "emergency_handle",
+   "talk_to_person": "handover",
+   "report": "handover",
+   "test_results": "handover",
+   "medicines": "handover",
+   "reschedule": "handover",
+   "cancel": "handover"
+  }
+ },
+ "en": {}
+}

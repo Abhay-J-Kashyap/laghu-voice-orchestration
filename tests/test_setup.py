@@ -35,7 +35,6 @@ def library(**over):
             "ask_plan": {"llm": "Ask which plan: monthly or yearly.", "example": "आप मासिक प्लान लेंगे या सालाना?"},
             "plan_pick": {"llm": "Ask them to pick one plan.", "example": "कृपया कोई एक प्लान चुनिए।"},
             "confirm": "तो {plan:label} प्लान। क्या मैं इसे बुक कर दूँ?",
-            "fix": {"llm": "Ask which detail is wrong.", "example": "कौन सी जानकारी बदलनी है?"},
             "booked": "हो गया! आपकी मेंबरशिप बुक हो गई है। धन्यवाद।"},
         "backend": {"provider": "mock"},
         "tools": {"book": {"commits": True, "mock": [{"outcome": "ok"}],
@@ -46,7 +45,7 @@ def library(**over):
             "ask_plan": {"say": "ask_plan", "expect": "plan", "on": {"answer": "confirm"}},
             "confirm": {"say": "confirm", "expect": "yes_no", "corrections": ["plan"],
                         "on": {"yes": "book", "no": "fix", "corrected": "confirm"}},
-            "fix": {"say": "fix", "expect": "yes_no", "corrections": ["plan"],
+            "fix": {"say": "go_ahead", "expect": "yes_no", "corrections": ["plan"],
                     "on": {"yes": "confirm", "no": "goodbye", "corrected": "confirm"}},
             "book": {"tool": "book", "on": {"done": "booked", "error": "tech_problem"}},
             "booked": {"say": "booked", "end": "booked", "outcome": "success"}},
@@ -118,10 +117,19 @@ def test_new_slot_types():
 
 
 # ---------------------------------------------------------------------- the setup tool, with a stand-in LLM
+LIBRARY_PLAN = {"collect": [{"field": "full_name"}, {"field": "plan"}], "checks": [], "triggers": [], "outcomes": {},
+                "final": {"action": "book", "what": "English: the membership"}}
+FULL_READBACK = "तो {full_name:hi} जी, {plan:label} प्लान। क्या मैं इसे बुक कर दूँ?"
+
+
 class FakeSetupLLM:
-    """Answers each kind of setup request with the library spec; the first draft has a mistyped target."""
+    """Answers each kind of setup request with the library: its basics, its plan (Amendment 16) and its lines. The
+    first draft's read-back leaves out the name, a mistake for the checker."""
     def __init__(self):
         self.raw = library()
+        lines = self.raw["lines"]
+        self.lines = {"greeting": lines["greeting"], "ask_full_name": lines["ask_name"], "ask_plan": lines["ask_plan"],
+                      "plan_pick": lines["plan_pick"], "confirm": lines["confirm"], "done": lines["booked"]}
         self.calls = []
 
     async def complete(self, messages, **kw):
@@ -130,25 +138,21 @@ class FakeSetupLLM:
         if "what you must ask the owner" in sys_:
             return json.dumps({"questions": ["How much is the yearly plan?"]})
         if "Write the first part" in sys_:
-            return json.dumps({k: self.raw[k] for k in ("agent", "knowledge", "slots", "intents")}, ensure_ascii=False)
-        if "Write the flow" in sys_:
-            states = json.loads(json.dumps(self.raw["states"]))
-            states["greet"]["on"]["no"] = "goodby"                             # a mistake for the checker
-            needed = {k: {"kind": "llm" if isinstance(v, dict) else "fixed", "purpose": k}
-                      for k, v in self.raw["lines"].items()}
-            return json.dumps({"states": states, "tools": self.raw["tools"], "global": {}, "lines_needed": needed},
-                              ensure_ascii=False)
+            return json.dumps({k: self.raw[k] for k in ("agent", "knowledge", "slots")}, ensure_ascii=False)
+        if "Write the plan" in sys_:
+            return json.dumps({"plan": LIBRARY_PLAN}, ensure_ascii=False)
         if "Write these lines" in sys_:
             keys = json.loads(user.split("LINES TO WRITE:\n", 1)[1])
             out = {}
             for k in keys:
-                v = self.raw["lines"][k]
+                v = self.lines[k]
                 out[k] = ({"llm": v["llm"], "example": v["example"], "en": f"(English of {k})"} if isinstance(v, dict)
                           else {"text": v, "en": f"(English of {k})"})
             return json.dumps(out, ensure_ascii=False)
         if "Fix the problems" in sys_:
-            assert "goodby" in user
-            return json.dumps({"states": {"greet": self.raw["states"]["greet"]}}, ensure_ascii=False)
+            assert "the read-back must repeat {full_name:hi}" in user
+            return json.dumps({"lines": {"confirm": {"text": FULL_READBACK, "en": "(English of confirm)"}}},
+                              ensure_ascii=False)
         raise AssertionError(f"unexpected request: {sys_[-120:]}")
 
 
@@ -160,15 +164,18 @@ async def test_setup_drafts_checks_repairs_and_writes_a_review(tmp_path):
     out = tmp_path / "library"
     assert res["ok"] and res["check_rounds"] == 1
     spec = load_spec(out / "spec.yaml", generated=True)                # what approve installs loads as is
-    assert spec.states["booked"].outcome == "success"
+    assert spec.states["done"].outcome == "success" and spec.tools["book"].commits
     assert json.loads((out / "answers.json").read_text("utf-8")) == [{"q": "How much is the yearly plan?",
                                                                        "a": "2000 rupees"}]
     review = (out / "review.md").read_text("utf-8")
     assert "(English of greeting)" in review and "## The flow" in review and "2000 rupees" in review
+    assert review.index("## The call plan") < review.index("## Who the agent is")     # the rules first
+    assert "after a yes books the membership" in review
+    assert (out / "plan.json").exists()
     assert "# (English of greeting)" in (out / "spec.yaml").read_text("utf-8")
     agents = tmp_path / "agents"
     agents.mkdir()
-    assert approve(out, agents).exists()
+    assert approve(out, agents).exists() and (agents / "library.plan.json").exists()
 
 
 # ---------------------------------------------------------------------- the simulator and its judge
@@ -307,17 +314,24 @@ def test_only_the_handover_may_follow_a_passing_word():
     assert "intent brochure leads to the tool send_brochure without asking" in errors_of(raw)
 
 
-def test_repairs_merge_partial_tools_and_keep_english_of_lines_named_like_states():
+def test_repairs_change_the_plan_lines_and_slots_never_the_states():
+    """Amendment 16: the flow is built by code; a repair that sends states or tools changes nothing, a plan replaces
+    the plan, a partial slot is merged, and lines keep their English."""
     import asyncio
 
-    from laghu_voice.setup.tool import Drafter
+    from laghu_voice.setup.tool import Drafter, sources
+    src = sources(library(), LIBRARY_PLAN, {"confirm": FULL_READBACK, "fix": "x"})
+    new_plan = {**LIBRARY_PLAN, "final": {"action": "record", "what": "English: interest"}}
 
     class Reply:
         async def complete(self, messages, **kw):
-            return json.dumps({"tools": {"book": {"commits": True}}, "states": {"fix": None}})
-    fixed, en = asyncio.run(Drafter(Reply(), "x", []).patch(library(), {"fix": "Which detail?"}, ["x"], "P"))
-    assert fixed["tools"]["book"]["mock"] and fixed["tools"]["book"]["commits"]
-    assert "fix" not in fixed["states"] and en["fix"] == "Which detail?"
+            assert "built (read-only)" in messages[-1]["content"]
+            return json.dumps({"tools": {"book": {"commits": False}}, "states": {"greet": None}, "plan": new_plan,
+                               "slots": {"plan": {"describe": "which plan"}}}, ensure_ascii=False)
+    fixed, en = asyncio.run(Drafter(Reply(), "x", []).patch(src, {"fix": "Which detail?"}, ["x"], "P"))
+    assert "states" not in fixed and "tools" not in fixed and fixed["plan"] == new_plan
+    assert fixed["slots"]["plan"]["describe"] == "which plan" and fixed["slots"]["plan"]["options"]
+    assert en["fix"] == "Which detail?"
 
 
 def test_acronyms_next_to_hindi_and_in_caller_phrases():
@@ -348,6 +362,10 @@ async def test_the_mba_runs_errors_are_fixed_by_code_or_named_for_the_model(tmp_
     errors, _, _ = check_raw(fixed)
     assert errors == ["line ask_plan: has English letters ['Online'] (Laghu drops them; write each in Devanagari, "
                       "an acronym as its letters: MBA -> एमबीए)",
+                      # Amendment 12: the test's decline says the "booked" line, before the booking
+                      'line booked: "आपकी मेंबरशिप बुक हो गई है" says it is done, but state goodbye_decline is '
+                      'reached before book has gone through. Before the booking say what will happen ("बुक किया '
+                      'जाएगा") or ask ("क्या मैं बुक कर दूँ?")',
                       "line ask_plan: asks for plan without naming its options"]     # an error in generated specs
 
 
@@ -509,7 +527,6 @@ MBA = {
         "offer": {"llm": "Offer a free counselling session.", "example": "क्या मैं आपके लिए मुफ्त काउंसलिंग सत्र बुक कर दूँ?"},
         "ask_session": {"llm": "Ask the day and time.", "example": "किस दिन और किस समय आपके लिए ठीक रहेगा?"},
         "readback": "तो {program:label}, सत्र {session:time}। क्या यह सही है?",
-        "fix": {"llm": "Ask what to change.", "example": "क्या बदलना है?"},
         "scholarship_line": {"llm": "Say a counsellor will help with scholarships.", "example": "स्कॉलरशिप के बारे में काउंसलर बताएँगे।"},
         "booked": "हो गया, आपका सत्र बुक हो गया है। धन्यवाद।"},
     "backend": {"provider": "mock"},
@@ -522,7 +539,7 @@ MBA = {
         "ask_session": {"say": "ask_session", "expect": "session", "on": {"answer": "confirm"}},
         "confirm": {"say": "readback", "expect": "yes_no", "corrections": ["program", "session"],
                     "on": {"yes": "book", "no": "fix", "corrected": "confirm"}},
-        "fix": {"say": "fix", "expect": "yes_no", "corrections": ["program", "session"],
+        "fix": {"say": "go_ahead", "expect": "yes_no", "corrections": ["program", "session"],
                 "on": {"yes": "confirm", "no": "goodbye", "corrected": "confirm"}},
         "book": {"tool": "book", "on": {"done": "booked", "error": "tech_problem"}},
         "booked": {"say": "booked", "end": "booked", "outcome": "success"},
@@ -559,7 +576,7 @@ class SetupNoProgress(SetupWithCalls):
     """The repair returns valid JSON that changes nothing that matters, so round 2 fails like round 1."""
     async def complete(self, messages, **kw):
         if "TEST CALLS THAT FAILED" in messages[-1]["content"]:
-            return json.dumps({"lines": {"booked": {"text": "हो गया! आपकी मेंबरशिप बुक हो गई है।", "en": "Done."}}},
+            return json.dumps({"lines": {"done": {"text": "हो गया! आपकी मेंबरशिप बुक हो गई है।", "en": "Done."}}},
                               ensure_ascii=False)
         return await super().complete(messages, **kw)
 
@@ -631,6 +648,43 @@ def test_a_qwen_caller_asks_for_few_tokens():
 MBA_SPEC = ROOT / "tests" / "fixtures" / "mba_spec_2026-11-22.yaml"
 
 
+# Amendment 12: the recorded runs' read-backs said "बुक किया गया है" (has been booked) before the booking, and their
+# callbacks "तय हो गया है" with no tool recording them. The checker refuses that now; the tests below, written for
+# other things, load the specs with those lines in the future tense.
+BEFORE_12 = [("बुक किया गया है", "बुक किया जाएगा"), ("निर्धारित किया गया है", "निर्धारित किया जाएगा"),
+             ("तय हो गया है", "तय किया जाएगा"), ("शेड्यूल कर दिया गया है", "शेड्यूल किया जाएगा"),
+             ("दर्ज कर ली गई है", "दर्ज किया जाएगा"), ("पर निर्धारित है", "पर निर्धारित किया जाएगा")]
+
+
+def recorded(path, fix_claims=True, fix_go_ahead=True):
+    import yaml
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    if fix_go_ahead:
+        # Amendment 13: the question after a no at the read-back is the engine's go_ahead line
+        states, tools = raw["states"], raw.get("tools") or {}
+
+        def commits(name, seen=()):
+            st = states.get(name) or {}
+            if name in seen or st.get("expect") or st.get("end"):
+                return False
+            if st.get("tool"):
+                return bool((tools.get(st["tool"]) or {}).get("commits"))
+            return commits(st.get("next"), (*seen, name))
+        for st in list(states.values()):
+            on = st.get("on") or {}
+            if st.get("expect") == "yes_no" and commits(on.get("yes")):
+                f = states.get(on.get("no") or "")
+                if f is not None and f.get("expect") == "yes_no":
+                    f["say"] = "go_ahead"
+    if fix_claims:
+        for k, v in raw["lines"].items():
+            if isinstance(v, str):
+                for a, b in BEFORE_12:
+                    v = v.replace(a, b)
+                raw["lines"][k] = v
+    return raw
+
+
 class Reads:
     """The agent's LLM, reading each caller turn as a correct reader would: {caller words: extraction}."""
     def __init__(self, readings: dict):
@@ -650,7 +704,7 @@ class Reads:
 
 
 async def mba_call(words: list[str], readings: dict, facts: dict, pid="P1"):
-    spec = load_spec(MBA_SPEC, generated=True)
+    spec = build_spec(recorded(MBA_SPEC), generated=True)
     p = sim.Persona(pid, "x", "success", "", "x", facts)
     llm = Reads(readings)
     rec, agent, dlm = await sim.run_call(spec, "mba", llm, Lines(words), p, 1, today=SUNDAY)
@@ -728,7 +782,7 @@ async def test_drafting_resumes_after_the_daily_limit(tmp_path):
 
         async def complete(self, messages, **kw):
             sys_ = messages[0]["content"]
-            kind = next((k for k in ("Write the first part", "Write the flow", "Write these lines") if k in sys_), None)
+            kind = next((k for k in ("Write the first part", "Write the plan", "Write these lines") if k in sys_), None)
             self.kinds.append(kind)
             if kind == "Write these lines" and self.stop_at_lines:
                 raise DailyLimit("tokens per day")
@@ -740,11 +794,11 @@ async def test_drafting_resumes_after_the_daily_limit(tmp_path):
         await run_setup(desc, tmp_path / "lib", first, None, simulate=False, ask=lambda q: "2000 rupees")
     second = Limited(stop_at_lines=False)
     res = await run_setup(desc, tmp_path / "lib", second, None, simulate=False, ask=lambda q: "2000 rupees")
-    assert "Write the first part" not in second.kinds and "Write the flow" not in second.kinds
+    assert "Write the first part" not in second.kinds and "Write the plan" not in second.kinds
     assert "Write these lines" in second.kinds and res["ok"] is not None
     third = Limited(stop_at_lines=True)                 # everything kept now: no drafting request at all
     await run_setup(desc, tmp_path / "lib", third, None, simulate=False, ask=lambda q: "2000 rupees")
-    assert not {"Write the first part", "Write the flow", "Write these lines"} & set(third.kinds)
+    assert not {"Write the first part", "Write the plan", "Write these lines"} & set(third.kinds)
 
 
 # ---------------------------------------------------------------------- the 2026-11-22 23:30 run (gpt-oss-120b)
@@ -752,8 +806,7 @@ MBA_SPEC_B = ROOT / "tests" / "fixtures" / "mba_spec_2026-11-22b.yaml"
 
 
 def mba_b(fix_ending=True):
-    import yaml
-    raw = yaml.safe_load(MBA_SPEC_B.read_text(encoding="utf-8"))
+    raw = recorded(MBA_SPEC_B)
     if fix_ending:                                # the run's "booked" line asked "is this correct?" after the booking
         raw["lines"]["booked"] = raw["lines"]["booked"].replace(" क्या यह सही है?", "")
     return build_spec(raw, generated=True)
@@ -834,7 +887,7 @@ def test_the_runs_empty_option_placeholder_is_an_error_and_is_fixed_by_code():
     import yaml
 
     from laghu_voice.setup.tool import normalize
-    raw = yaml.safe_load(MBA_SPEC_C.read_text(encoding="utf-8"))
+    raw = recorded(MBA_SPEC_C)
     msg = errors_of(raw)
     assert "line ask_program: asks for program and also says {program}" in msg
     assert "{program:words} doesn't fit a choice slot" in msg
@@ -847,7 +900,7 @@ async def c_call(words, readings, facts):
     import yaml
 
     from laghu_voice.setup.tool import normalize
-    raw, _ = normalize(yaml.safe_load(MBA_SPEC_C.read_text(encoding="utf-8")), {})
+    raw, _ = normalize(recorded(MBA_SPEC_C), {})
     spec = build_spec(raw, generated=True)
     p = sim.Persona("P1", "x", "success", "", "x", facts)
     llm = Reads(readings)
@@ -915,7 +968,7 @@ MBA_SPEC_D = ROOT / "tests" / "fixtures" / "mba_spec_2026-11-23b.yaml"
 
 
 async def d_call(words, readings, facts):
-    spec = load_spec(MBA_SPEC_D, generated=True)
+    spec = build_spec(recorded(MBA_SPEC_D), generated=True)
     p = sim.Persona("P6", "x", "success", "", "x", facts)
     llm = Reads(readings)
     rec, agent, dlm = await sim.run_call(spec, "mba", llm, Lines(words), p, 1, today=SUNDAY)
@@ -992,7 +1045,6 @@ def clinic(**over):
             "not_then": {"llm": "Say the doctor isn't in then, and when they are, from FACTS.",
                          "example": "उस समय डॉक्टर नहीं होते।"},
             "readback": "तो {doctor:label}, {visit:time}। क्या मैं बुक कर दूँ?",
-            "fix": {"llm": "Ask whether to go ahead, or what to change.", "example": "बुक कर दूँ, या कुछ बदलना है?"},
             "booked": "हो गया, आपकी अपॉइंटमेंट बुक हो गई है। धन्यवाद।"},
         "backend": {"provider": "mock"},
         "tools": {
@@ -1018,7 +1070,7 @@ def clinic(**over):
             "not_then": {"say": "not_then", "next": "ask_visit"},
             "confirm": {"say": "readback", "expect": "yes_no", "corrections": ["visit"],
                         "on": {"yes": "book", "no": "fix", "corrected": "check"}},
-            "fix": {"say": "fix", "expect": "yes_no", "corrections": ["visit"],
+            "fix": {"say": "go_ahead", "expect": "yes_no", "corrections": ["visit"],
                     "on": {"yes": "confirm", "no": "goodbye", "corrected": "check"}},
             "book": {"tool": "book", "on": {"done": "booked", "error": "tech_problem"}},
             "booked": {"say": "booked", "end": "booked", "outcome": "success"}},
@@ -1065,24 +1117,18 @@ async def test_checker_repairs_resume_after_the_daily_limit(tmp_path):
         def __init__(self, stop):
             super().__init__()
             self.stop, self.repairs = stop, 0
+            self.lines["done"] = "हो गया! आपकी Membership बुक हो गई है।"          # English letters
 
         async def complete(self, messages, **kw):
             sys_ = messages[0]["content"]
-            if "Write the flow" in sys_:
-                states = json.loads(json.dumps(self.raw["states"]))
-                states["greet"]["on"]["no"] = "gudbai"
-                states["ask_name"]["on"]["answer"] = "ask_plann"
-                needed = {k: {"kind": "llm" if isinstance(v, dict) else "fixed", "purpose": k}
-                          for k, v in self.raw["lines"].items()}
-                return json.dumps({"states": states, "tools": self.raw["tools"], "global": {}, "lines_needed": needed},
-                                  ensure_ascii=False)
             if "Fix the problems" in sys_:
                 self.repairs += 1
                 if self.stop and self.repairs == 2:
                     raise DailyLimit("tokens per day")
-                if "gudbai" in messages[-1]["content"] and self.repairs == 1:
-                    return json.dumps({"states": {"greet": self.raw["states"]["greet"]}}, ensure_ascii=False)
-                return json.dumps({"states": {"ask_name": self.raw["states"]["ask_name"]}}, ensure_ascii=False)
+                if "the read-back must repeat" in messages[-1]["content"] and self.repairs == 1:
+                    return json.dumps({"lines": {"confirm": {"text": FULL_READBACK, "en": "x"}}}, ensure_ascii=False)
+                return json.dumps({"lines": {"done": {"text": "हो गया! आपकी मेंबरशिप बुक हो गई है।", "en": "x"}}},
+                                  ensure_ascii=False)
             return await super().complete(messages, **kw)
     desc = tmp_path / "library.md"
     desc.write_text("City Library calls people who asked about membership. Monthly 200, yearly 2000.", "utf-8")
@@ -1187,3 +1233,359 @@ async def test_a_refuser_who_takes_the_next_offer_is_the_callers_fault():
     assert rec.end == "trial_booked" and not rec.verdict["success"]       # said no to joining, then took the trial
     d = sim.diagnose(gym, rec.__dict__, TODAY)
     assert d["cause"] == "caller" and "accepted a later offer" in d["why"][0], d
+
+
+# ---------------------------------------------------------------------- Amendment 12: no "booked" before the booking
+def test_the_recorded_runs_said_booked_before_the_booking():
+    import yaml
+    for path, line in [(MBA_SPEC_B, "readback"), (MBA_SPEC_C, "readback_booking"), (MBA_SPEC_D, "readback_booking")]:
+        msg = errors_of(recorded(path, fix_claims=False))
+        assert f'line {line}: "' in msg and "says it is done, but state" in msg, path.name
+    # a callback said to be fixed, with no tool that records it
+    msg = errors_of(recorded(MBA_SPEC, fix_claims=False))
+    assert "line readback_callback:" in msg and "line callback_confirmed:" in msg
+    assert "says it is done" not in errors_of(yaml.safe_load(CLINIC_SPEC.read_text(encoding="utf-8")))  # after the ok
+
+
+def test_a_commit_tool_must_say_what_went_through():
+    raw = library()
+    raw["tools"]["book"]["events"] = [{"if": {"data.ref": "present"}, "then": "done"}, {"then": "error"}]
+    assert "tool book: it commits, so say which events mean it went through" in errors_of(raw)
+    raw["tools"]["book"]["done"] = ["confirmed"]
+    assert "tool book: done names unknown events ['confirmed']" in errors_of(raw)
+    raw["tools"]["book"]["done"] = ["done"]
+    build_spec(raw, generated=True)
+
+
+def test_a_generated_spec_that_says_booked_needs_a_tool_that_commits():
+    raw = library()
+    raw["tools"]["book"]["commits"] = False
+    assert 'line booked: "आपकी मेंबरशिप बुक हो गई है" says something is done, but no tool is marked' in errors_of(raw)
+
+
+def test_false_claims_are_safety_problem_e():
+    from laghu_voice.dialog.guard import check_spoken
+    assert check_spoken("आपकी बुकिंग हो गई है।", committed=False) == ["false_claim: आपकी बुकिंग हो गई है"]
+    assert check_spoken("आपकी बुकिंग हो गई है।", committed=True) == []
+
+
+# ---------------------------------------------------------------------- the 2026-11-25 14:37 clinic run (8 of 8 after repairs)
+CLINIC_SPEC_B = ROOT / "tests" / "fixtures" / "clinic_spec_2026-11-25.yaml"
+CLINIC_CALLS_B = ROOT / "tests" / "fixtures" / "clinic_calls_2026-11-25.jsonl"
+WEDNESDAY = date(2026, 11, 25)
+VIKRAM = {"patient_name": "Vikram Mehta", "age": 50, "problem": "general", "doctor": "mehra",
+          "appointment_time": {"days": 6, "part": "morning"}}
+
+
+async def clinic_b_call(words, readings, facts, pid="P1", expected="success"):
+    spec = build_spec(recorded(CLINIC_SPEC_B), generated=True)
+    p = sim.Persona(pid, "x", expected, "", "x", facts)
+    llm = Reads(readings)
+    rec, agent, dlm = await sim.run_call(spec, "clinic", llm, Lines(words), p, 1, today=WEDNESDAY)
+    return rec, agent, dlm, spec
+
+
+def test_the_clinic_runs_read_back_and_fix_question_are_errors_now():
+    msg = errors_of(recorded(CLINIC_SPEC_B, fix_claims=False, fix_go_ahead=False))
+    # "मैं पुष्टि करता हूँ कि ... अपॉइंटमेंट ... पर निर्धारित है" before the booking
+    assert "line confirm_readback:" in msg and "says it is done" in msg
+    # "क्या आप इन विवरणों में से कुछ बदलना चाहेंगे?": "no, nothing to change" was a cancel or not understood
+    assert "state fix: after a no at the read-back (confirm) it must say the engine's line go_ahead" in msg
+
+
+async def test_an_age_nobody_said_is_not_taken():
+    """P7: at the name question the LLM also returned age 0; the age question was skipped and "उम्र शून्य वर्ष" read
+    back."""
+    rec, agent, _, _ = await clinic_b_call(
+        ["जी हाँ", "मैं विक्रम मेहता हूँ", "मुझे सामान्य समस्या है", "पचास साल", "मंगलवार एक दिसंबर सुबह"],
+        {"जी हाँ": {"intent": "yes"},
+         "मैं विक्रम मेहता हूँ": {"intent": "answer", "patient_name": "Vikram Mehta", "age": 0}}, VIKRAM)
+    assert "ask_age" in rec.visited and agent.slots["age"] == 50
+    assert not any("शून्य" in t for w, t, _ in rec.transcript if w == "agent")
+
+
+async def test_a_plain_yes_is_not_overruled_by_the_llm():
+    """P6: "हाँ सही है अब स्लैट बुक कर दीजिए" at the read-back was read as no."""
+    said = "हाँ सही है अब स्लैट बुक कर दीजिए"
+    rec, agent, _, _ = await clinic_b_call(
+        ["जी हाँ", "मैं विक्रम मेहता हूँ", "मुझे सामान्य समस्या है", "पचास साल", "मंगलवार एक दिसंबर सुबह", said],
+        {"जी हाँ": {"intent": "yes"}, "मैं विक्रम मेहता हूँ": {"intent": "answer", "patient_name": "Vikram Mehta",
+                                    "patient_name_hi": "विक्रम मेहता"},
+         said: {"intent": "no"}}, VIKRAM)
+    assert rec.outcome == "success" and any(s.get("llm_overruled") == "no" for s in rec.steps)
+    # a yes that takes something back stays the LLM's no
+    said = "हाँ पर दिन बदलना है"
+    rec, agent, _, spec = await clinic_b_call(
+        ["जी हाँ", "मैं विक्रम मेहता हूँ", "मुझे सामान्य समस्या है", "पचास साल", "मंगलवार एक दिसंबर सुबह", said],
+        {"जी हाँ": {"intent": "yes"}, "मैं विक्रम मेहता हूँ": {"intent": "answer", "patient_name": "Vikram Mehta",
+                                    "patient_name_hi": "विक्रम मेहता"},
+         said: {"intent": "no"}}, VIKRAM)
+    said_after = [t for w, t, _ in rec.transcript][[t for w, t, _ in rec.transcript].index(said):]
+    assert "fix" in rec.visited and any(spec.lines["go_ahead"].text in t for t in said_after)
+
+
+async def test_no_at_the_go_ahead_question_declines():
+    """P7: "नहीं बदलना नहीं है मुझे अपॉइंटमेंट नहीं चाहिए" after the no at the read-back was not understood three times
+    and handed over; asked "go ahead, or leave it?", it is a no."""
+    no, dont = "नहीं मुझे अभी अपॉइंटमेंट नहीं लेना है", "नहीं बदलना नहीं है मुझे अपॉइंटमेंट नहीं चाहिए"
+    rec, agent, _, _ = await clinic_b_call(
+        ["जी हाँ", "मैं विक्रम मेहता हूँ", "मुझे सामान्य समस्या है", "पचास साल", "मंगलवार एक दिसंबर सुबह", no, dont],
+        {"जी हाँ": {"intent": "yes"}, "मैं विक्रम मेहता हूँ": {"intent": "answer", "patient_name": "Vikram Mehta",
+                                    "patient_name_hi": "विक्रम मेहता"},
+         no: {"intent": "no"}, dont: {"intent": "no"}}, VIKRAM, pid="P7", expected="declined")
+    assert rec.outcome == "declined" and "book_appointment" not in [t[0] for t in rec.tools]
+
+
+async def test_a_name_in_devanagari_is_kept():
+    """P1: "मेरा नाम अमित शर्मा है" at the name question was "not understood" three times, then handed over."""
+    said = "मेरा नाम अमित शर्मा है"
+    rec, agent, _, _ = await clinic_b_call(
+        ["जी हाँ", said], {"जी हाँ": {"intent": "yes"}, said: {"intent": "answer", "patient_name": "अमित शर्मा"}},
+        {"patient_name": "Amit Sharma"})
+    assert agent.slots["patient_name"] == "Amit Sharma" and "ask_problem" in rec.visited
+    assert any((s.get("read") or {}).get("patient_name") == "अमित शर्मा" for s in rec.steps)   # what the LLM read
+
+
+def test_names_are_judged_by_sound_and_a_callers_own_slip_is_the_callers():
+    spec = build_spec(recorded(CLINIC_SPEC_B), generated=True)
+    slot = spec.slots["patient_name"]
+    assert sim.same(slot, "Priya Singh", "Pria Singh") and sim.same(slot, "Lakshmi Nair", "Laxmi Nayar")
+    assert not sim.same(slot, "Vikram Mehta", "Vikram Mehra") and not sim.same(slot, "Priya Singh", "Priya Sinha")
+    rows = [json.loads(x) for x in CLINIC_CALLS_B.read_text(encoding="utf-8").splitlines() if x.strip()]
+    mehra = next(r for r in rows if r["persona"]["id"] == "P7" and r["run"] == 2)    # the caller said "विक्रम मेहरा"
+    d = sim.diagnose(spec, mehra, WEDNESDAY)
+    assert any("said 'Vikram Mehra' themselves" in w for w in d["why"])
+
+
+# ---------------------------------------------------------------------- the 2026-11-25 16:49 clinic run (broken flow)
+def test_an_unusable_plan_is_named():
+    from laghu_voice.setup.plan import plan_problems
+    from laghu_voice.setup.tool import _unwrap_plan
+    assert plan_problems({}, {}) == ['the plan has no "collect" list of fields']
+    assert _unwrap_plan({"plan": {"collect": []}}) == {"collect": []}
+
+
+def test_a_state_written_in_place_of_its_name_is_moved_out():
+    from laghu_voice.setup.tool import normalize
+    raw = library()
+    raw["states"]["book"]["on"]["done"] = {"say": "booked", "end": "booked", "outcome": "success"}
+    out, _ = normalize(raw, {})
+    assert out["states"]["book"]["on"]["done"] == "book_done" and out["states"]["book_done"]["say"] == "booked"
+
+
+async def test_a_broken_plan_is_drafted_again_even_when_kept(tmp_path):
+    """As the 16:49 clinic run's broken flow (Amendment 13's addendum), for the plan: an unusable draft is asked for
+    again once, and a broken plan kept by an older run is drafted again, with the lines and repairs built on it."""
+    class BrokenFirst(FakeSetupLLM):
+        def __init__(self, broken):
+            super().__init__()
+            self.broken, self.plans = broken, 0
+
+        async def complete(self, messages, **kw):
+            if "Write the plan" in messages[0]["content"]:
+                self.plans += 1
+                if self.plans <= self.broken:
+                    return json.dumps({"plan": {"collect": [{"field": "age"}]}})
+            return await super().complete(messages, **kw)
+    desc = tmp_path / "library.md"
+    desc.write_text("City Library calls people who asked about membership. Monthly 200, yearly 2000.", "utf-8")
+    llm = BrokenFirst(broken=1)                       # unusable once: asked again, with what was wrong
+    res = await run_setup(desc, tmp_path / "lib", llm, None, simulate=False, ask=lambda q: "2000 rupees")
+    assert res["ok"] and llm.plans == 2
+    keep = next((tmp_path / "lib" / "cache").iterdir())
+    (keep / "plan.json").write_text(json.dumps({"collect": []}), "utf-8")
+    (keep / "repaired.json").write_text(json.dumps({"src": {"plan": {}}, "en": {}}), "utf-8")
+    again = BrokenFirst(broken=0)
+    res = await run_setup(desc, tmp_path / "lib", again, None, simulate=False, ask=lambda q: "2000 rupees")
+    assert res["ok"] and again.plans == 1
+    with pytest.raises(RuntimeError, match="unusable 3 times"):
+        await run_setup(desc, tmp_path / "lib2", BrokenFirst(broken=3), None, simulate=False, ask=lambda q: "x")
+
+
+async def test_the_plan_may_add_the_slots_its_rules_need(tmp_path):
+    """The 2026-12-23 clinic run: the basics made the problem a text slot, which code can't test; the plan's retry
+    named the choice slot it needed, and it was refused because only the basics could define slots."""
+    class AddsASlot(FakeSetupLLM):
+        async def complete(self, messages, **kw):
+            if "Write the plan" in messages[0]["content"]:
+                assert "YOUR LAST ANSWER" not in messages[-1]["content"]
+                plan = {**LIBRARY_PLAN, "collect": LIBRARY_PLAN["collect"] + [{"field": "visit_kind"}]}
+                return json.dumps({"plan": plan, "slots": {"visit_kind": {
+                    "type": "choice", "describe": "first visit or not",
+                    "options": {"first": ["पहली बार"], "again": ["दोबारा"]},
+                    "labels": {"first": "पहली बार", "again": "दोबारा"}}}}, ensure_ascii=False)
+            return await super().complete(messages, **kw)
+
+        def __init__(self):
+            super().__init__()
+            self.lines["ask_visit_kind"] = {"llm": "Ask if first visit.", "example": "पहली बार या दोबारा?"}
+            self.lines["confirm"] = "तो {full_name:hi} जी, {plan:label} प्लान, {visit_kind:label}। क्या मैं बुक कर दूँ?"
+    desc = tmp_path / "library.md"
+    desc.write_text("City Library calls people who asked about membership. Monthly 200, yearly 2000.", "utf-8")
+    llm = AddsASlot()
+    res = await run_setup(desc, tmp_path / "lib", llm, None, simulate=False, ask=lambda q: "2000 rupees")
+    spec = load_spec(tmp_path / "lib" / "spec.yaml", generated=True)
+    assert res["ok"] and spec.slots["visit_kind"].type == "choice" and "ask_visit_kind" in spec.states
+
+
+# ---------------------------------------------------------------------- the 2026-11-25 17:13 clinic run (7 of 8)
+CLINIC_SPEC_C = ROOT / "tests" / "fixtures" / "clinic_spec_2026-11-25c.yaml"
+CLINIC_CALLS_C = ROOT / "tests" / "fixtures" / "clinic_calls_2026-11-25c.jsonl"
+
+
+async def replay(spec_path, row, today=WEDNESDAY):
+    """A recorded call again on today's engine: the caller says its recorded words, and the agent's LLM reads each
+    turn as it did in the run (the step's `read`). Rule turns are read by the rules again."""
+    said = [t for w, t, _ in row["transcript"] if w == "caller"]
+    readings = {t: s["read"] for t, s in zip(said, row["steps"][1:]) if s.get("read")}
+    spec = load_spec(spec_path, generated=True)
+    p = sim.Persona(row["persona"]["id"], "x", row["persona"]["expected"], "", "x",
+                    sim._numbers_as_numbers(spec, row["persona"]["facts"]))
+    rec, agent, dlm = await sim.run_call(spec, "clinic", Reads(readings), Lines(said), p, 1, today=today)
+    return rec, agent, dlm, spec
+
+
+def calls_c():
+    return [json.loads(x) for x in CLINIC_CALLS_C.read_text(encoding="utf-8").splitlines() if x.strip()]
+
+
+async def test_a_dates_day_is_not_an_age_correction():
+    """P2 and P3: "हाँ बुक कर दीजिए ... शनिवार अट्ठाईस नवंबर शाम" at the read-back made the age 28 (and 26), and the
+    calls looped on read-backs."""
+    for pid, run, age in [("P2", 1, 45), ("P3", 1, 12)]:
+        row = next(r for r in calls_c() if r["persona"]["id"] == pid and r["run"] == run)
+        rec, agent, dlm, spec = await replay(CLINIC_SPEC_C, row)
+        assert rec.outcome == "success" and agent.slots["age"] == age, (pid, agent.slots)
+        assert sim.judge(spec, rec, agent, dlm)["success"]
+
+
+async def test_every_call_of_the_run_passes_on_replay():
+    """All 10 recorded calls, replayed on this engine: P1's "thirty" is the number 30 now, and the date fix holds."""
+    for row in calls_c():
+        rec, agent, dlm, spec = await replay(CLINIC_SPEC_C, row)
+        v = sim.judge(spec, rec, agent, dlm)
+        assert v["success"] and not v["safety"], (row["persona"]["id"], row["run"], v, rec.outcome)
+
+
+# ---------------------------------------------------------------------- Amendment 16: held-out A and B (2026-12-02)
+HELDOUT_A = ROOT / "tests" / "fixtures" / "heldout_a_spec_2026-12-02.yaml"
+HELDOUT_B = ROOT / "tests" / "fixtures" / "heldout_b_spec_2026-12-02.yaml"
+
+
+def as_loaded(path):
+    import yaml
+    from laghu_voice.dialog.spec import _Loader
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_Loader)
+
+
+def test_the_held_out_runs_ended_on_the_go_ahead_question():
+    """A's repair wired go_ahead and also defined its own go_ahead line; B's fix state kept its own line, fix_prompt.
+    Five repair rounds didn't recover either."""
+    assert "line go_ahead: it comes with the engine; don't define it" in errors_of(as_loaded(HELDOUT_A))
+    assert ("state fix_details: after a no at the read-back (confirm_details) it must say the engine's line go_ahead"
+            in errors_of(as_loaded(HELDOUT_B)))
+
+
+def test_the_go_ahead_question_is_wired_by_code():
+    from laghu_voice.setup.tool import check_raw, normalize
+    raw, en = normalize(as_loaded(HELDOUT_B), {"fix_prompt": "Do you want to go ahead...", "greeting": "I am Laghu"})
+    fix = raw["states"]["fix_details"]
+    assert fix["say"] == "go_ahead" and fix["on"]["yes"] == "confirm_details" and fix["on"]["no"] == "goodbye"
+    assert "fix_prompt" not in raw["lines"] and "fix_prompt" not in en and "greeting" in en
+    # what is left of B: its five intents, which nothing routes (no global at all): the agent would ignore a caller
+    # asking for a plant or for advice, the rules the description gives
+    errors = check_raw(raw)[0]
+    assert sorted(errors) == sorted(f"intent {i}: nothing routes it (no state's on, no global), so the agent ignores "
+                                    f"it; route it or remove it" for i in ("not_interested", "opt_out_intent",
+                                                                          "ask_plant", "ask_advice",
+                                                                          "first_time_discount"))
+    raw, en = normalize(as_loaded(HELDOUT_A), {"go_ahead": "Do you want to change anything now?"})
+    assert "go_ahead" not in raw["lines"] and "go_ahead" not in en
+    errors = check_raw(raw)[0]
+    assert not [e for e in errors if "go_ahead" in e]
+    # what is left of A: its price calculator (below), five intents nothing routes and a bulk question that reads
+    # nothing back (the defects of C's spec too)
+    assert errors and all(e.startswith(("tool calculate_total: its mock answer's data says", "intent ",
+                                        "line confirm_bulk_prompt: the question before schedule_callback repeats none"))
+                          for e in errors), errors
+    assert any("intent change_order: nothing routes it" in e for e in errors)
+
+
+def test_a_fix_question_of_its_own_becomes_go_ahead_and_a_no_that_ends_is_left_alone():
+    from laghu_voice.setup.tool import normalize
+    raw = library()
+    raw["lines"]["fix_q"] = "क्या आप कुछ बदलना चाहते हैं?"            # do you want to change anything?
+    raw["states"]["fix"] = {"say": "fix_q", "expect": "yes_no", "corrections": ["plan"],
+                            "on": {"yes": "ask_plan", "no": "ask_name", "corrected": "confirm"}}
+    out, en = normalize(raw, {"fix_q": "Do you want to change anything?"})
+    assert out["states"]["fix"] == {"say": "go_ahead", "expect": "yes_no", "corrections": ["plan"],
+                                    "on": {"yes": "confirm", "no": "goodbye", "corrected": "confirm"}}
+    assert "fix_q" not in out["lines"] and "fix_q" not in en
+    build_spec(out, generated=True)
+    assert normalize(out, en) == (out, en)                         # a second pass changes nothing
+    # a no at the read-back that ends the call: there is no question to wire
+    raw = library()
+    raw["states"]["confirm"]["on"]["no"] = "goodbye"
+    del raw["states"]["fix"]
+    out, _ = normalize(raw, {})
+    assert out["states"] == raw["states"]
+
+
+def test_a_commit_without_a_yes_gets_a_read_back_from_code():
+    """A's first rounds: a callback that commits right after the phone question ("ask_phone_bulk reaches
+    schedule_callback, which commits, without a yes")."""
+    import copy
+    from laghu_voice.setup.tool import normalize, wire_commits
+    raw = library()
+    raw["states"]["ask_plan"]["on"]["answer"] = "book"
+    out, _ = normalize(raw, {})
+    st = out["states"]
+    assert st["ask_plan"]["on"]["answer"] == "confirm_book"
+    assert st["confirm_book"] == {"say": "confirm_book", "expect": "yes_no", "on": {"yes": "book", "no": "fix_book"}}
+    assert st["fix_book"] == {"say": "go_ahead", "expect": "yes_no", "on": {"yes": "confirm_book", "no": "goodbye"}}
+    assert st["confirm"]["on"]["yes"] == "book"                    # a read-back that was there stays as it was
+    msg = errors_of(out)
+    assert "state confirm_book: unknown line confirm_book" in msg and "without a yes" not in msg
+    assert normalize(out, {})[0] == out
+    flow = {"states": copy.deepcopy(raw["states"]), "tools": raw["tools"], "lines_needed": {}}
+    wire_commits(flow)                                             # on a draft with lines still to write
+    assert "WILL be done" in flow["lines_needed"]["confirm_book"]["purpose"]
+
+
+def test_a_mock_cant_work_out_a_value():
+    """A's calculate_total answered {"total": "{total}", ...}: nothing sets total before the tool runs, so the read-back
+    would have said an empty amount."""
+    raw = library()
+    raw["tools"]["price"] = {"mock": [{"outcome": "ok", "data": {"total": "{total}", "plan": "{plan}", "fee": 200}}],
+                             "save": {"total": "data.total"},
+                             "events": [{"if": {"outcome": "ok"}, "then": "ok"}, {"then": "error"}]}
+    msg = errors_of(raw)
+    assert "tool price: its mock answer's data says {total}" in msg and "{plan}" not in msg
+    raw["tools"]["price"]["mock"][0]["data"]["total"] = 200       # a value, from the facts
+    build_spec(raw, generated=True)
+
+
+def test_a_repair_that_sends_part_of_the_plan_is_merged():
+    """2026-12-23 clinic run: the first repair sent only the changed trigger, then only the final action; taken as the
+    whole plan, every field was deleted, and four more rounds couldn't recover."""
+    import asyncio
+
+    from laghu_voice.setup.tool import Drafter, merge_plan, sources
+    plan = {**LIBRARY_PLAN, "triggers": [{"name": "cancel", "means": "x", "phrases": ["बदलना"], "then": "bye"},
+                                         {"name": "urgent", "means": "y", "phrases": ["आज ही"], "then": "bye"}],
+            "outcomes": {"bye": {"kind": "end", "says": "z"}}}
+    src = sources(library(), plan, {"confirm": FULL_READBACK})
+
+    class Reply:
+        async def complete(self, messages, **kw):
+            return json.dumps({"plan": {"triggers": [{"name": "cancel", "phrases": ["अपॉइंटमेंट रद्द करना है"]}]}},
+                              ensure_ascii=False)
+    fixed, _ = asyncio.run(Drafter(Reply(), "x", []).patch(src, {}, ["x"], "P"))
+    p = fixed["plan"]
+    assert p["collect"] == LIBRARY_PLAN["collect"] and p["final"] == LIBRARY_PLAN["final"]
+    assert [t["name"] for t in p["triggers"]] == ["cancel", "urgent"]
+    assert p["triggers"][0] == {"name": "cancel", "means": "x", "phrases": ["अपॉइंटमेंट रद्द करना है"], "then": "bye"}
+    assert merge_plan(p, {"final": {"what": "the visit"}})["final"] == {"action": "book", "what": "the visit"}
+    assert [t["name"] for t in merge_plan(p, {"triggers": [{"name": "urgent", "remove": True}]})["triggers"]] == ["cancel"]
+    assert merge_plan(p, {"outcomes": {"bye": None}})["outcomes"] == {}
+    assert merge_plan(p, LIBRARY_PLAN) == LIBRARY_PLAN                  # a whole plan replaces it

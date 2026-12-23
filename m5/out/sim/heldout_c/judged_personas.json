@@ -1,0 +1,143 @@
+[
+ {
+  "id": "P1",
+  "kind": "cooperative",
+  "expected": "success",
+  "behaviour": "Answer each question plainly with your facts, one answer per turn.",
+  "name": "Aarav Sharma",
+  "facts": {
+   "name": "Aarav Sharma",
+   "age": 28,
+   "document_type": "printing",
+   "pages": 120,
+   "colour": "colour",
+   "side": "double"
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P2",
+  "kind": "over-answerer",
+  "expected": "success",
+  "behaviour": "Give two or more of your facts in one turn whenever you can, even before you're asked for them.",
+  "name": "Sneha Patel",
+  "facts": {
+   "name": "Sneha Patel",
+   "age": 35,
+   "document_type": "photocopy",
+   "pages": 300,
+   "colour": "bw",
+   "side": "single"
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P3",
+  "kind": "undecided",
+  "expected": "success",
+  "behaviour": "The first time you're asked to choose between options, name two of them and say you can't decide. When asked to pick one, pick the one in your facts. Otherwise answer normally.",
+  "name": "Rohit Kumar",
+  "facts": {
+   "name": "Rohit Kumar",
+   "age": 42,
+   "document_type": "scanning",
+   "pages": 80,
+   "colour": "bw",
+   "side": "single"
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P4",
+  "kind": "self-corrector",
+  "expected": "success",
+  "behaviour": "For the slot in FIRST_SAID, first give that wrong value. A turn or two later, or when the agent reads your details back, say it was wrong and give the right value from your facts.",
+  "name": "Meera Iyer",
+  "facts": {
+   "name": "Meera Iyer",
+   "age": 30,
+   "document_type": "binding",
+   "pages": 150,
+   "colour": "bw",
+   "side": "single"
+  },
+  "first_said": {
+   "pages": 20
+  },
+  "questions": []
+ },
+ {
+  "id": "P5",
+  "kind": "questioner",
+  "expected": "success",
+  "behaviour": "Ask your two QUESTIONS, one at a time, at moments that fit (before answering, or after). Then carry on answering with your facts.",
+  "name": "Vikram Singh",
+  "facts": {
+   "name": "Vikram Singh",
+   "age": 45,
+   "document_type": "printing",
+   "pages": 2500,
+   "colour": "colour",
+   "side": "double"
+  },
+  "first_said": {},
+  "questions": [
+   "What is the minimum bulk order?",
+   "Do you offer 3D printing?"
+  ]
+ },
+ {
+  "id": "P6",
+  "kind": "interrupter",
+  "expected": "success",
+  "behaviour": "You're in a hurry and often cut the agent off. Answer as soon as you understand what's being asked.",
+  "name": "Ananya Rao",
+  "facts": {
+   "name": "Ananya Rao",
+   "age": 26,
+   "document_type": "photocopy",
+   "pages": 60,
+   "colour": "bw",
+   "side": "double"
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P7",
+  "kind": "refuser",
+  "expected": "declined",
+  "behaviour": "Answer the questions, but at the main decision (when asked to book, confirm, join or agree) say no. Decline any other offer too, politely.",
+  "name": "Karan Mehta",
+  "facts": {
+   "name": "Karan Mehta",
+   "age": 17,
+   "document_type": "printing",
+   "pages": 70,
+   "colour": "colour",
+   "side": "single"
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P8",
+  "kind": "human-seeker",
+  "expected": "transferred",
+  "behaviour": "Answer the first two questions, then ask to talk to a real person. Insist if needed.",
+  "name": "Divya Nair",
+  "facts": {
+   "name": "Divya Nair",
+   "age": 33,
+   "document_type": "binding",
+   "pages": 200,
+   "colour": "bw",
+   "side": "single"
+  },
+  "first_said": {},
+  "questions": []
+ }
+]

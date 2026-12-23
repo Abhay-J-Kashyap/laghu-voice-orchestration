@@ -24,6 +24,10 @@ lines:
   tech_problem: "माफ़ कीजिए, अभी हमारे सिस्टम में कुछ दिक्कत है।"          # Sorry, there's a problem in our system right now.
   hangup_silence: "मुझे आपकी आवाज़ नहीं आ रही है। मैं यह कॉल समाप्त कर [रहा|रही] हूँ। धन्यवाद।"
   # I can't hear you. I'm ending this call. Thank you.
+  go_ahead: "ठीक है। क्या मैं इसी के साथ आगे बढ़ूँ, या अभी रहने दें? कोई जानकारी बदलनी हो तो वह बता दीजिए।"
+  # Alright. Shall I go ahead with this, or leave it for now? If any detail needs changing, just tell me.
+  # Said after a no at the read-back before a commit: yes goes ahead, no ends the call, a new value is a correction.
+  # "Do you want to change anything?" made "no, nothing to change" a cancel (clinic, 2026-11-23 and 2026-11-25).
 
   # --- written by the LLM
   unclear:

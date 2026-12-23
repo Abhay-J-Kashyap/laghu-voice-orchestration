@@ -1,0 +1,14 @@
+{
+ "ok": true,
+ "errors": [],
+ "warnings": [
+  "knowledge consultation_fees: lists 3 things without saying how many (\"3 plans\" lets the agent say the count)",
+  "knowledge doctor_selection_rule: lists 3 things without saying how many (\"3 plans\" lets the agent say the count)",
+  "knowledge emergency_instruction: lists 4 things without saying how many (\"4 plans\" lets the agent say the count)"
+ ],
+ "check_rounds": 2,
+ "minutes": 13.8,
+ "requests": 8,
+ "test_calls": 8,
+ "passed": 7
+}

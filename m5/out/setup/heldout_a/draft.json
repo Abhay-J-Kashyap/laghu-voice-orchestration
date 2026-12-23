@@ -1,0 +1,464 @@
+{
+ "raw": {
+  "agent": {
+   "name": "लघु",
+   "company": "श्री लक्ष्मी फूड्स",
+   "company_en": "Sri Lakshmi Foods",
+   "gender": "male",
+   "persona": "English: The agent is a friendly sales representative for Sri Lakshmi Foods. He calls to take snack orders, confirms details, offers first‑time discounts and explains delivery policies. The tone is polite, helpful and concise."
+  },
+  "knowledge": {
+   "price_mixture": "120",
+   "price_chakli": "120",
+   "price_kodubale": "120",
+   "price_mysorepak": "180",
+   "free_delivery_threshold": "800",
+   "delivery_charge_per_km": "20",
+   "delivery_radius_free_km": "5",
+   "max_packets_per_item": "5",
+   "bulk_order_threshold": "3000",
+   "first_time_discount_percent": "10",
+   "working_days": "Monday to Saturday",
+   "working_hours_start": "9",
+   "working_hours_end": "19",
+   "same_day_cutoff_hour": "12",
+   "payment_upi": "yes",
+   "payment_bank_transfer": "yes",
+   "payment_cod": "yes"
+  },
+  "slots": {
+   "customer_name": {
+    "type": "name",
+    "describe": "the caller's full name"
+   },
+   "phone_number": {
+    "type": "digits",
+    "describe": "10‑digit phone number of the caller",
+    "length": 10
+   },
+   "delivery_address": {
+    "type": "text",
+    "describe": "full delivery address"
+   },
+   "delivery_area": {
+    "type": "text",
+    "describe": "area or locality for delivery"
+   },
+   "item": {
+    "type": "choice",
+    "options": {
+     "mixture": [
+      "मिक्सचर",
+      "मिक्सचर पैकेट"
+     ],
+     "chakli": [
+      "चकली",
+      "चकली पैकेट"
+     ],
+     "kodubale": [
+      "कोडुबले",
+      "कोडुबले पैकेट"
+     ],
+     "mysorepak": [
+      "मायसोर पाक",
+      "मायसोर पाक पैकेट"
+     ]
+    },
+    "labels": {
+     "mixture": "मिक्सचर",
+     "chakli": "चकली",
+     "kodubale": "कोडुबले",
+     "mysorepak": "मायसोर पाक"
+    },
+    "reask": {
+     "ambiguous": "item_ambiguous"
+    }
+   },
+   "packet_quantity": {
+    "type": "number",
+    "describe": "number of 250 g packets for the selected item",
+    "min": 1,
+    "max": 5
+   },
+   "delivery_time": {
+    "type": "time",
+    "describe": "desired delivery day and part of day",
+    "min": 0,
+    "max": 14
+   },
+   "first_time_customer": {
+    "type": "yes_no",
+    "describe": "whether the caller is a first‑time customer"
+   },
+   "bulk_request": {
+    "type": "money",
+    "describe": "order amount above which special handling is needed",
+    "min": 3000,
+    "max": 100000
+   },
+   "special_request": {
+    "type": "text",
+    "describe": "any special request or bulk order note"
+   }
+  },
+  "intents": {
+   "order": {
+    "describe": "Caller wants to place a new snack order",
+    "phrases": [
+     "ऑर्डर",
+     "आर्डर",
+     "मांग",
+     "खरीदना",
+     "लेना"
+    ]
+   },
+   "bulk_request": {
+    "describe": "Caller mentions a bulk order above ₹3,000 or special request",
+    "phrases": [
+     "बुल्क",
+     "बड़ी ऑर्डर",
+     "थोक",
+     "विशेष अनुरोध"
+    ]
+   },
+   "change_order": {
+    "describe": "Caller wants to modify an existing order",
+    "phrases": [
+     "बदलाव",
+     "संपादन",
+     "ऑर्डर बदलना",
+     "ऑर्डर संशोधित"
+    ]
+   },
+   "discount_info": {
+    "describe": "Caller asks about discounts or promotions",
+    "phrases": [
+     "डिस्काउंट",
+     "छूट",
+     "प्रमोशन",
+     "ऑफ़र"
+    ]
+   },
+   "delivery_info": {
+    "describe": "Caller asks about delivery zones, charges or timing",
+    "phrases": [
+     "डिलीवरी",
+     "डिलिवरी",
+     "डिलिवरी शुल्क",
+     "डिलीवरी समय"
+    ]
+   },
+   "payment_info": {
+    "describe": "Caller asks about accepted payment methods",
+    "phrases": [
+     "भुगतान",
+     "पेमेंट",
+     "कैसे भुगतान करें",
+     "पेमेंट मोड"
+    ]
+   }
+  },
+  "lines": {
+   "greeting": "मैं लघु, श्री लक्ष्मी फूड्स से बात कर रहा हूँ। क्या आप अभी बात कर सकते हैं?",
+   "goodbye_polite": "आपके समय के लिए धन्यवाद। आपका दिन शुभ हो।",
+   "confirm_readback": "आपने {item:label} के {packet_quantity:words} पैकेट, डिलीवरी पता {delivery_address:hi}, डिलीवरी समय {delivery_time:time} के लिए ऑर्डर किया है। कुल राशि {total:words} रुपये है। क्या मैं ऑर्डर बुक कर दूँ?",
+   "ask_item": {
+    "llm": "Ask the caller which snack or sweet they would like to order, offering the available options.",
+    "example": "आप कौन सा स्नैक या मिठाई ऑर्डर करना चाहेंगे? विकल्प हैं: मिक्सचर, चकली, कोडुबले, मायसोर पाक।"
+   },
+   "ask_quantity": {
+    "llm": "Ask how many 250‑gram packets of the selected item the caller wants, reminding the maximum of five packets per item.",
+    "example": "आपको इस आइटम के कितने दो सौ पचास ग्राम पैकेट चाहिए? अधिकतम पाँच पैकेट तक ले सकते हैं।"
+   },
+   "ask_delivery_time": {
+    "llm": "Ask for the desired delivery day and part of day (morning, afternoon, evening).",
+    "example": "आपको डिलीवरी किस दिन और किस समय चाहिए? जैसे कल सुबह या शनिवार शाम।"
+   },
+   "ask_address": {
+    "llm": "Ask for the full delivery address.",
+    "example": "कृपया पूरा डिलीवरी पता बताइए।"
+   },
+   "ask_area": {
+    "llm": "Ask for the locality or area name to calculate delivery charges.",
+    "example": "आपका क्षेत्र या स्थानीयता कौन सा है?"
+   },
+   "ask_phone": {
+    "llm": "Ask for the 10‑digit phone number for contact.",
+    "example": "कृपया अपना दस अंकों का फोन नंबर बताइए।"
+   },
+   "ask_first_time": {
+    "llm": "Ask if the caller is a first‑time customer to apply the 10 % discount.",
+    "example": "क्या आप पहली बार हमारे ग्राहक हैं? यदि हाँ तो आपको दस % की छूट मिलेगी।"
+   },
+   "fix_prompt": "क्या आप सभी विवरण ठीक हैं या कुछ बदलना चाहेंगे?",
+   "order_success": "आपका ऑर्डर सफलतापूर्वक बुक हो गया है। धन्यवाद!",
+   "bulk_request_line": "आपका ऑर्डर ₹{bulk_request:words} से अधिक है, कृपया आपका फ़ोन नंबर दें, हमारी टीम आपसे संपर्क करेगी।",
+   "ask_special_request": {
+    "llm": "Ask for any special request or bulk order note",
+    "example": "क्या आपके पास कोई विशेष अनुरोध या बड़े ऑर्डर के बारे में नोट है?"
+   },
+   "ask_phone_bulk": {
+    "llm": "Ask for phone number for bulk request",
+    "example": "कृपया अपना दस अंकों का फ़ोन नंबर बताइए, हमारी टीम आपसे संपर्क करेगी।"
+   },
+   "item_ambiguous": {
+    "llm": "Ask again for the item they want",
+    "example": "कृपया बताइए आप कौन सा स्नैक ऑर्डर करना चाहेंगे? विकल्प हैं मिक्सचर, चकली, कोडुबले, या मायसोर पाक।"
+   }
+  },
+  "backend": {
+   "provider": "mock"
+  },
+  "tools": {
+   "calculate_total": {
+    "mock": [
+     {
+      "if": {},
+      "outcome": "ok",
+      "data": {
+       "item_price": "{price}",
+       "subtotal": "{subtotal}",
+       "delivery_charge": "{delivery_charge}",
+       "discount": "{discount}",
+       "total": "{total}"
+      }
+     }
+    ],
+    "save": {
+     "item_price": "data.item_price",
+     "subtotal": "data.subtotal",
+     "delivery_charge": "data.delivery_charge",
+     "discount": "data.discount",
+     "total": "data.total"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": false
+   },
+   "book_order": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {},
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   },
+   "schedule_callback": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {},
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   }
+  },
+  "states": {
+   "greet": {
+    "expect": "yes_no",
+    "say": "greeting",
+    "also": [
+     "customer_name"
+    ],
+    "on": {
+     "yes": "ask_item",
+     "no": "goodbye_decline"
+    }
+   },
+   "goodbye_decline": {
+    "say": "goodbye_polite",
+    "end": "declined",
+    "outcome": "declined"
+   },
+   "ask_item": {
+    "expect": "item",
+    "say": "ask_item",
+    "on": {
+     "answer": "ask_quantity"
+    },
+    "reask": {
+     "ambiguous": "item_ambiguous"
+    }
+   },
+   "ask_quantity": {
+    "expect": "packet_quantity",
+    "say": "ask_quantity",
+    "on": {
+     "answer": "ask_delivery_time"
+    }
+   },
+   "ask_delivery_time": {
+    "expect": "delivery_time",
+    "say": "ask_delivery_time",
+    "on": {
+     "answer": "ask_address"
+    }
+   },
+   "ask_address": {
+    "expect": "delivery_address",
+    "say": "ask_address",
+    "on": {
+     "answer": "ask_area"
+    }
+   },
+   "ask_area": {
+    "expect": "delivery_area",
+    "say": "ask_area",
+    "on": {
+     "answer": "ask_phone"
+    }
+   },
+   "ask_phone": {
+    "expect": "phone_number",
+    "say": "ask_phone",
+    "on": {
+     "answer": "ask_first_time"
+    }
+   },
+   "ask_first_time": {
+    "expect": "first_time_customer",
+    "say": "ask_first_time",
+    "on": {
+     "yes": "apply_discount",
+     "no": "calculate"
+    }
+   },
+   "apply_discount": {
+    "next": "calculate"
+   },
+   "calculate": {
+    "tool": "calculate_total",
+    "on": {
+     "ok": "confirm",
+     "error": "tech_problem"
+    }
+   },
+   "confirm": {
+    "expect": "yes_no",
+    "say": "confirm_readback",
+    "corrections": [
+     "item",
+     "packet_quantity",
+     "delivery_time",
+     "delivery_address",
+     "delivery_area",
+     "phone_number"
+    ],
+    "on": {
+     "yes": "commit",
+     "no": "fix",
+     "corrected": "confirm"
+    }
+   },
+   "fix": {
+    "say": "fix_prompt",
+    "expect": "yes_no",
+    "corrections": [
+     "item",
+     "packet_quantity",
+     "delivery_time",
+     "delivery_address",
+     "delivery_area",
+     "phone_number"
+    ],
+    "on": {
+     "yes": "confirm",
+     "no": "goodbye_decline",
+     "corrected": "confirm"
+    }
+   },
+   "commit": {
+    "tool": "book_order",
+    "on": {
+     "ok": "booked",
+     "error": "tech_problem"
+    }
+   },
+   "booked": {
+    "say": "order_success",
+    "end": "booked",
+    "outcome": "success"
+   },
+   "bulk_request_state": {
+    "say": "bulk_request_line",
+    "expect": "yes_no",
+    "on": {
+     "yes": "collect_bulk_info",
+     "no": "goodbye_decline"
+    }
+   },
+   "collect_bulk_info": {
+    "expect": "special_request",
+    "say": "ask_special_request",
+    "on": {
+     "answer": "ask_phone_bulk"
+    }
+   },
+   "ask_phone_bulk": {
+    "expect": "phone_number",
+    "say": "ask_phone_bulk",
+    "on": {
+     "answer": "schedule_callback_state"
+    }
+   },
+   "schedule_callback_state": {
+    "tool": "schedule_callback",
+    "on": {
+     "ok": "callback_scheduled",
+     "error": "tech_problem"
+    }
+   }
+  },
+  "global": {}
+ },
+ "en": {
+  "greeting": "I am Laghu from Sri Lakshmi Foods. May I speak with you now?",
+  "goodbye_polite": "Thank you for your time. Have a nice day.",
+  "confirm_readback": "You have ordered {packet_quantity} packets of {item}, to be delivered at {delivery_address} on {delivery_time}. The total amount is {total} rupees. Shall I place the order?",
+  "ask_item": "Which snack or sweet would you like to order? Options are: mixture, chakli, kodubale, mysore pak.",
+  "ask_quantity": "How many 250‑gram packets of this item do you need? You can order up to five packets.",
+  "ask_delivery_time": "On which day and at what time would you like the delivery? For example, tomorrow morning or Saturday evening.",
+  "ask_address": "Please provide the full delivery address.",
+  "ask_area": "What is your locality or area?",
+  "ask_phone": "Please give your 10‑digit phone number.",
+  "ask_first_time": "Are you a first‑time customer? If yes, you will receive a 10 % discount.",
+  "fix_prompt": "Do you want to keep all details as is or change something?",
+  "order_success": "Your order has been successfully booked. Thank you!",
+  "bulk_request_line": "Your order exceeds ₹{bulk_request}, please provide your phone number and our team will call you.",
+  "ask_special_request": "Do you have any special request or note for a bulk order?",
+  "ask_phone_bulk": "Please provide your 10‑digit phone number, our team will get back to you.",
+  "item_ambiguous": "Please tell which snack you would like to order. Options are mixture, chakli, kodubale, or mysore pak."
+ }
+}

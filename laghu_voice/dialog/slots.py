@@ -92,8 +92,9 @@ class Slot:
             if strict_unit:
                 return Parsed(None)               # a bare number said along with another answer: not this one
             toks = hindi.tokens(text, keep_breaks=True)
+            # not a date's day: "हाँ बुक कर दीजिए, शनिवार अट्ठाईस नवंबर शाम" at the read-back made the age 28
             qs = [q for q in hindi.quantities(text) if q.unit not in ("rupees", "percent")
-                  and float(q.value).is_integer() and not _denied(toks, q.end)]   # "तीन नहीं, चार" -> 4
+                  and float(q.value).is_integer() and not _denied(toks, q.end) and not hindi.in_date(toks, q)]
             if len({q.value for q in qs}) > 1:
                 return Parsed(None)          # "पहले दस बताया था, सही चार है": two numbers, the LLM reads which one
             return self._range(qs[0].value) if qs else Parsed(None)
@@ -167,12 +168,9 @@ class Slot:
             if isinstance(days, int) and not isinstance(days, bool) and 0 <= days <= 400:
                 return self._time_range(f"{days}:{part if part in PARTS else 'any'}")
             return Parsed(None)
-        if v is None:
-            return Parsed(None)
         if t in ("name", "text"):
-            if isinstance(v, str) and hindi.re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,'&-]{1,118}", v.strip()):
-                hi = fields.get(f"{self.name}_hi")
-                return Parsed(" ".join(v.split()), extra={"hi": hi if isinstance(hi, str) else None})
+            return self._text_from_llm(v, fields.get(f"{self.name}_hi"))
+        if v is None:
             return Parsed(None)
         if t in ("money", "duration", "number"):
             if isinstance(v, str) and v.strip().isdigit():
@@ -187,6 +185,22 @@ class Slot:
         if t == "email":
             v = str(v).strip().lower()
             return Parsed(v if hindi.EMAIL_RE.match(v) else None)
+        return Parsed(None)
+
+    def _text_from_llm(self, v, hi) -> Parsed:
+        """A name or text the LLM read: English letters, as asked. Given in Devanagari instead (in either field), it is
+        written in English letters here rather than lost: a name dropped this way is asked for again and again."""
+        from ..text.roman import romanize
+
+        hi = hi if isinstance(hi, str) and hi.strip() else None
+        v = v.strip() if isinstance(v, str) else None
+        if v and hindi.re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,'&-]{1,118}", v):
+            return Parsed(" ".join(v.split()), extra={"hi": hi})
+        dev = v if v and hindi.re.search(r"[\u0900-\u097F]", v) else hi
+        if dev and hindi.re.search(r"[\u0900-\u097F]", dev):
+            latin = " ".join(w.capitalize() for w in romanize(dev).split())
+            if hindi.re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .,'&-]{1,118}", latin):
+                return Parsed(latin, extra={"hi": dev})
         return Parsed(None)
 
     def llm_schema(self) -> dict | None:
@@ -211,7 +225,8 @@ class Slot:
         if t == "name":
             return (f"{self.name}: {base}, in English letters, e.g. \"Rajesh Kumar\" (no titles; a first name "
                     f"alone is fine, e.g. \"Abhay\"); {self.name}_hi: the same name as written in the caller's words. "
-                    f"If the intent is answer, fill both")
+                    f"If the intent is answer, fill both. Asked for someone's name (a patient's), the name the caller "
+                    f"says is the answer, even said as \"my name is ...\"")
         if t == "text":
             return (f"{self.name}: {base}, in English letters (e.g. \"Pune\", \"Infosys\"); {self.name}_hi: the same "
                     f"as written in the caller's words. If the intent is answer, fill both")

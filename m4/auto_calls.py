@@ -17,6 +17,18 @@ How the caller behaves, as the scripts ask of a person:
   counts once, and none is restarted.
 
 Afterwards: `python m4/summarize_live.py --last 5` judges the five calls from their traces, as before.
+
+Milestone 5, the voice calls (reported, not judged): the persona LLM writes the caller's lines instead of a script.
+
+    python -m laghu_voice.server --agent-spec agents/<spec>.yaml           # in another terminal
+    python m4/auto_calls.py --spec agents/<spec>.yaml --personas m5/out/sim/<spec>/judged_personas.json
+    python m4/auto_calls.py --report                                       # all voice calls so far
+
+The persona hears what the agent said (the text it spoke) and answers as in the typed simulation; its words
+are spoken by Laghu's female voice and heard by the server's STT, so recognition errors reach the agent. P6,
+the interrupter, cuts into every other question 1.8 s after it starts, so barge-in is real. Each call is
+written to m5/out/voice/calls.jsonl with its ending, the outcome the persona expected, the transcript and every
+turn's latency (turn end -> first agent audio) from the server's trace.
 """
 from __future__ import annotations
 
@@ -45,6 +57,7 @@ _spec.loader.exec_module(client)
 MIC_SR, MIC_FRAME, OUT_SR = client.MIC_SR, client.MIC_FRAME, client.SR
 REACTION_S = 0.6             # the caller starts this long after the agent's audio has finished
 CALL_LIMIT_S = 300           # a call still running after 5 minutes is stopped and counts as failed
+CUT_IN_S = 1.8               # an interrupting caller starts talking this long into the agent's question
 
 YES = "हाँ जी, बताइए"         # Yes, go ahead
 CONFIRM = "हाँ, सब सही है"    # Yes, all correct
@@ -82,6 +95,39 @@ SCRIPTS: dict[str, dict[str, str]] = {
 }
 
 
+class ScriptLines:
+    """The caller's line for each of the agent's states (m4/live_scripts.md)."""
+
+    def __init__(self, script: dict[str, str]):
+        self.script = script
+
+    def cut_in(self, st: dict) -> bool:
+        return False
+
+    async def next(self, st: dict, agent_said: list[str], cut: bool) -> str | None:
+        text = self.script.get(st["state"])
+        return None if text is None else text.replace(OTP, hindi.digits_words(st["otp"]))
+
+
+class PersonaLines:
+    """The persona LLM's line, given what the agent has said so far (the typed simulation's caller)."""
+
+    def __init__(self, caller, interrupter: bool = False):
+        self.caller, self.interrupter = caller, interrupter
+        self.transcript: list[str] = []
+
+    def cut_in(self, st: dict) -> bool:
+        return self.interrupter and st["asked"] % 2 == 1          # every other question, as in the typed calls
+
+    async def next(self, st: dict, agent_said: list[str], cut: bool) -> str | None:
+        said = " ".join(agent_said).strip()
+        if said:
+            self.transcript.append("Agent: " + (said[:max(1, len(said) // 2)] + "…" if cut else said))
+        text = await self.caller.say(self.transcript)
+        self.transcript.append(f"Caller: {text}")
+        return text or None
+
+
 class Voice:
     """Laghu with another voice: text -> int16 mono 16 kHz."""
 
@@ -114,11 +160,13 @@ def to_mic(x: np.ndarray, sr: int) -> np.ndarray:
     return (np.clip(x, -1, 1) * 32767).astype(np.int16)
 
 
-async def call(url: str, script: dict[str, str], voice, log: list[str], on_line=None) -> dict:
-    """One call. `on_line(text)` is told what the caller is about to say (tests use it as the STT)."""
+async def call(url: str, script, voice, log: list[str], on_line=None) -> dict:
+    """One call. `script`: a state -> line table, or a PersonaLines. `on_line(text)` is told what the caller is
+    about to say (tests use it as the STT)."""
+    lines = ScriptLines(script) if isinstance(script, dict) else script
     player = client.Player()
     st = {"state": None, "asked": 0, "answered": 0, "otp": "", "end": None, "session": None, "said": 0,
-          "asked_at": 0.0}
+          "asked_at": 0.0, "agent_said": [], "transcript": [], "cut_ins": 0}
     outgoing: asyncio.Queue[np.ndarray] = asyncio.Queue()
     last_audio = [time.perf_counter()]
 
@@ -184,6 +232,8 @@ async def call(url: str, script: dict[str, str], voice, log: list[str], on_line=
                     log.append(f"   agent: {ev.get('event') or 'start'} -> {ev.get('state') or ev.get('end')}")
                 elif kind == "segment_start":
                     log.append(f"   agent says: {ev['text']}")
+                    st["agent_said"].append(ev["text"])
+                    st["transcript"].append(["agent", ev["text"]])
                 elif kind == "end_call":
                     st["end"], st["session"] = ev["reason"], ev.get("backend_session")
                     return
@@ -194,16 +244,23 @@ async def call(url: str, script: dict[str, str], voice, log: list[str], on_line=
                 if st["answered"] >= st["asked"] or st["state"] is None:
                     continue
                 now = time.perf_counter()
-                if now - last_audio[0] < REACTION_S:
-                    continue
-                if last_audio[0] < st["asked_at"] and now - st["asked_at"] < 3.0:
-                    continue                  # the reply's audio may not have started arriving yet
+                talking = now - last_audio[0] < 0.1
+                cut = lines.cut_in(st) and talking and now - st["asked_at"] >= CUT_IN_S
+                if not cut:
+                    if now - last_audio[0] < REACTION_S:
+                        continue
+                    if last_audio[0] < st["asked_at"] and now - st["asked_at"] < 3.0:
+                        continue                  # the reply's audio may not have started arriving yet
                 st["answered"] = st["asked"]
-                text = script.get(st["state"])
+                agent_said, st["agent_said"] = st["agent_said"], []
+                text = await lines.next(st, agent_said, cut)
                 if text is None:
-                    log.append(f"   (no answer scripted for {st['state']}: silence)")
+                    log.append(f"   (no answer for {st['state']}: silence)")
                     continue
-                text = text.replace(OTP, hindi.digits_words(st["otp"]))
+                if cut:
+                    st["cut_ins"] += 1
+                    log.append("   (the caller cuts in)")
+                st["transcript"].append(["caller", text])
                 audio = await voice.say(text)
                 if on_line is not None:
                     on_line(text)
@@ -223,7 +280,86 @@ async def call(url: str, script: dict[str, str], voice, log: list[str], on_line=
     return st
 
 
+VOICE_OUT = ROOT / "m5" / "out" / "voice" / "calls.jsonl"
+
+
+def _newest_trace(traces: Path, since: float) -> Path | None:
+    files = [p for p in traces.glob("*.jsonl") if p.stat().st_mtime >= since]
+    return max(files, key=lambda p: p.stat().st_mtime) if files else None
+
+
+async def persona_calls(a) -> None:
+    from laghu_voice.dialog.spec import load_spec
+    from laghu_voice.setup.simulate import Caller, Persona
+    from laghu_voice.setup.tool import build_clients
+
+    sl = _summarize_live()
+    spec = load_spec(a.spec)
+    personas = {p["id"]: Persona(**p) for p in json.loads(Path(a.personas).read_text(encoding="utf-8"))}
+    _, _, caller_llm = build_clients()
+    voice = Voice(Path(a.laghu_dir), a.voice)
+    out = Path(a.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    print(f"caller voice: Laghu {a.voice}; server {a.url}; spec {a.spec}")
+    for k, pid in enumerate(a.ids.split(",")):
+        if k:
+            await asyncio.sleep(a.gap)
+        p = personas[pid]
+        lines = PersonaLines(Caller(caller_llm, spec, p), interrupter=p.kind == "interrupter")
+        log: list[str] = []
+        t0, wall = time.perf_counter(), time.time()
+        st = await call(a.url, lines, voice, log)
+        await asyncio.sleep(1.0)                                   # the server finishes writing its trace
+        trace = _newest_trace(Path(a.traces), wall - 1)
+        c = sl.load_call(trace) if trace else None
+        outcome = next((x.outcome for x in spec.states.values() if x.end and x.end == st["end"]), None)
+        row = {"use_case": Path(a.spec).stem, "persona": pid, "kind": p.kind, "expected": p.expected,
+               "end": st["end"], "outcome": outcome, "ok": outcome == p.expected,
+               "seconds": round(time.perf_counter() - t0, 1), "caller_turns": st["said"], "cut_ins": st["cut_ins"],
+               "trace": trace.name if trace else None, "turns": c["turns"] if c else [],
+               "reasks": c["reasks"] if c else None, "transcript": st["transcript"]}
+        with out.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        print(f"\n== {pid} ({p.kind}): ended {st['end']} ({outcome}; expected {p.expected}) in {row['seconds']} s, "
+              f"{st['said']} caller turns, {st['cut_ins']} cut-ins, trace {row['trace']}")
+        print("\n".join(log))
+    report(out)
+
+
+def _summarize_live():
+    spec_ = importlib.util.spec_from_file_location("summarize_live", ROOT / "m4" / "summarize_live.py")
+    mod = importlib.util.module_from_spec(spec_)
+    spec_.loader.exec_module(mod)
+    return mod
+
+
+def report(path: Path) -> None:
+    """Every voice call in the file: outcome against the persona's, and latency against Milestone 4's thresholds."""
+    sl = _summarize_live()
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()] if path.exists() else []
+    if not rows:
+        print(f"no voice calls in {path}")
+        return
+    print(f"\nvoice calls ({path}):")
+    for r in rows:
+        print(f"  {'ok ' if r['ok'] else 'BAD'} {r['use_case']} {r['persona']} ({r['kind']}): ended {r['end']} "
+              f"({r['outcome']}; expected {r['expected']}); {r['caller_turns']} caller turns, {r['cut_ins']} cut-ins, "
+              f"{r['reasks']} re-asked")
+    print(f"outcome as expected: {sum(r['ok'] for r in rows)}/{len(rows)} (reported, not judged)")
+    te = [t["turn_end_to_first_audio"] for r in rows for t in r["turns"] if t.get("turn_end_to_first_audio") is not None]
+    if te:
+        p50, p95 = sl.pct(te, .5), sl.pct(te, .95)
+        print(f"turn end -> first agent audio, {len(te)} turns: p50 {p50:.0f} ms ({'within' if p50 <= 400 else 'over'} "
+              f"400), p95 {p95:.0f} ms ({'within' if p95 <= 900 else 'over'} 900), max {max(te):.0f} ms")
+
+
 async def main_async(a) -> None:
+    if a.report:
+        report(Path(a.out))
+        return
+    if a.spec:
+        await persona_calls(a)
+        return
     voice = Voice(Path(a.laghu_dir), a.voice)
     print(f"caller voice: Laghu {a.voice}; server {a.url}")
     for k, cid in enumerate(a.calls.split(",")):
@@ -245,6 +381,12 @@ def main() -> None:
     ap.add_argument("--voice", default="female", help="the caller's Laghu voice (the agent's is male)")
     ap.add_argument("--laghu-dir", default=str(ROOT / "vendor" / "laghu"))
     ap.add_argument("--gap", type=float, default=3.0, help="seconds between calls")
+    ap.add_argument("--spec", help="Milestone 5: the agent spec the server runs (persona mode)")
+    ap.add_argument("--personas", help="the personas file of the judged simulation (m5/out/sim/<spec>/judged_personas.json)")
+    ap.add_argument("--ids", default="P1,P6", help="which personas call (default P1,P6, as the rules say)")
+    ap.add_argument("--traces", default="traces", help="where the server writes its traces")
+    ap.add_argument("--out", default=str(VOICE_OUT))
+    ap.add_argument("--report", action="store_true", help="only summarize the voice calls in --out")
     asyncio.run(main_async(ap.parse_args()))
 
 

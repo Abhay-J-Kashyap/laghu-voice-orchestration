@@ -1,0 +1,728 @@
+{
+ "heldout_a": {
+  "agent": {
+   "name": "लघु",
+   "company": "श्री लक्ष्मी फूड्स",
+   "company_en": "Sri Lakshmi Foods",
+   "persona": "English: takes phone orders for homemade snacks and sweets and arranges delivery in Bengaluru."
+  },
+  "knowledge": {
+   "snack_price": "mixture, chakli and kodubale: 120 rupees for 250 grams",
+   "sweet_price": "mysore pak: 180 rupees for 250 grams",
+   "delivery": "orders above 800 rupees: free delivery within 5 km; below that, delivery costs 40 rupees",
+   "hours": "Monday to Saturday, 9 AM to 7 PM",
+   "same_day": "same-day delivery for orders before 12 noon, depending on stock"
+  },
+  "slots": {
+   "phone": {
+    "type": "digits",
+    "length": 10,
+    "describe": "the caller's phone number"
+   },
+   "item": {
+    "type": "choice",
+    "describe": "the snack or sweet",
+    "options": {
+     "mixture": [
+      "मिक्सचर",
+      "नमकीन मिक्सचर"
+     ],
+     "chakli": [
+      "चकली"
+     ],
+     "kodubale": [
+      "कोडुबले"
+     ],
+     "mysore_pak": [
+      "मैसूर पाक",
+      "मैसूरपाक"
+     ]
+    },
+    "labels": {
+     "mixture": "मिक्सचर",
+     "chakli": "चकली",
+     "kodubale": "कोडुबले",
+     "mysore_pak": "मैसूर पाक"
+    },
+    "reask": {
+     "ambiguous": "item_pick"
+    }
+   },
+   "packets": {
+    "type": "number",
+    "min": 1,
+    "max": 100,
+    "describe": "how many 250 gram packets"
+   },
+   "area": {
+    "type": "text",
+    "describe": "the delivery area"
+   },
+   "address": {
+    "type": "text",
+    "describe": "the full delivery address"
+   },
+   "delivery_time": {
+    "type": "time",
+    "min": 0,
+    "max": 7,
+    "describe": "the day and part of the day for delivery"
+   }
+  },
+  "plan": {
+   "collect": [
+    {
+     "field": "phone"
+    },
+    {
+     "field": "item"
+    },
+    {
+     "field": "packets"
+    },
+    {
+     "field": "area"
+    },
+    {
+     "field": "address"
+    },
+    {
+     "field": "delivery_time"
+    }
+   ],
+   "checks": [],
+   "triggers": [
+    {
+     "name": "bulk_order",
+     "means": "English: wants a bulk order above 3000 rupees",
+     "phrases": [
+      "बल्क ऑर्डर",
+      "थोक में चाहिए"
+     ],
+     "then": "staff_callback"
+    },
+    {
+     "name": "special_request",
+     "means": "English: has a special request",
+     "phrases": [
+      "खास फरमाइश",
+      "स्पेशल रिक्वेस्ट"
+     ],
+     "then": "staff_callback"
+    },
+    {
+     "name": "change_order",
+     "means": "English: wants to change an existing order",
+     "phrases": [
+      "पुराना ऑर्डर बदलना",
+      "ऑर्डर में बदलाव"
+     ],
+     "then": "staff_callback"
+    },
+    {
+     "name": "not_interested",
+     "means": "English: is not interested",
+     "phrases": [
+      "मुझे नहीं चाहिए",
+      "रुचि नहीं है"
+     ],
+     "then": "not_interested"
+    }
+   ],
+   "outcomes": {
+    "staff_callback": {
+     "kind": "handover",
+     "says": "English: our staff will call back on this number"
+    },
+    "not_interested": {
+     "kind": "end",
+     "says": "English: thanks them and ends politely"
+    }
+   },
+   "final": {
+    "action": "book",
+    "what": "English: the order"
+   }
+  }
+ },
+ "heldout_b": {
+  "agent": {
+   "name": "लघु",
+   "company": "ग्रीनलीफ़ टेरेस प्लांट्स",
+   "company_en": "GreenLeaf Terrace Plants",
+   "persona": "English: follows up people who enquired about plants, records their interest and a callback time."
+  },
+  "knowledge": {
+   "prices": "money plant from 99 rupees, snake plant from 249 rupees, medium indoor plants from about 399 rupees",
+   "soil_pots": "soil and pot combinations between 150 and 350 rupees",
+   "hours": "Tuesday to Sunday, 10 AM to 6:30 PM; closed on Monday"
+  },
+  "slots": {
+   "plant_type": {
+    "type": "choice",
+    "describe": "what they are looking for",
+    "options": {
+     "indoor": [
+      "इनडोर प्लांट",
+      "घर के अंदर वाले"
+     ],
+     "flowering": [
+      "फूल वाले पौधे",
+      "फ्लावरिंग प्लांट"
+     ],
+     "vegetable": [
+      "सब्जी के पौधे",
+      "वेजिटेबल"
+     ],
+     "balcony": [
+      "बालकनी की सलाह",
+      "बालकनी गार्डन"
+     ]
+    },
+    "labels": {
+     "indoor": "इनडोर प्लांट",
+     "flowering": "फूल वाले पौधे",
+     "vegetable": "सब्जी के पौधे",
+     "balcony": "बालकनी की सलाह"
+    },
+    "reask": {
+     "ambiguous": "plant_pick"
+    }
+   },
+   "area": {
+    "type": "text",
+    "describe": "the area they live in"
+   },
+   "phone": {
+    "type": "digits",
+    "length": 10,
+    "describe": "their phone number"
+   },
+   "callback_time": {
+    "type": "time",
+    "min": 0,
+    "max": 7,
+    "describe": "a day and part of the day to call back"
+   }
+  },
+  "plan": {
+   "collect": [
+    {
+     "field": "interested",
+     "yes_no": true,
+     "ask": "English: whether they are still interested in plants"
+    },
+    {
+     "field": "plant_type"
+    },
+    {
+     "field": "area"
+    },
+    {
+     "field": "phone"
+    },
+    {
+     "field": "callback_time"
+    }
+   ],
+   "checks": [
+    {
+     "field": "interested",
+     "is": "no",
+     "then": "not_interested"
+    }
+   ],
+   "triggers": [
+    {
+     "name": "availability",
+     "means": "English: asks whether a particular plant is available",
+     "phrases": [
+      "उपलब्ध है क्या",
+      "मिलेगा क्या"
+     ],
+     "then": "shop_callback"
+    },
+    {
+     "name": "garden_setup",
+     "means": "English: wants advice on a larger garden setup",
+     "phrases": [
+      "बड़ा गार्डन",
+      "पूरा बगीचा बनवाना"
+     ],
+     "then": "shop_callback"
+    },
+    {
+     "name": "not_interested",
+     "means": "English: is not interested",
+     "phrases": [
+      "मुझे नहीं चाहिए",
+      "रुचि नहीं है"
+     ],
+     "then": "not_interested"
+    }
+   ],
+   "outcomes": {
+    "shop_callback": {
+     "kind": "handover",
+     "says": "English: someone from the shop will call back about it"
+    },
+    "not_interested": {
+     "kind": "end",
+     "says": "English: thanks them and closes the call"
+    }
+   },
+   "final": {
+    "action": "callback",
+    "what": "English: a callback about the plants they want"
+   }
+  }
+ },
+ "heldout_c": {
+  "agent": {
+   "name": "लघु",
+   "company": "क्विकप्रिंट सॉल्यूशन्स",
+   "company_en": "QuickPrint Solutions",
+   "persona": "English: calls people who enquired about bulk printing and checks whether the job fits; staff call back to finalise."
+  },
+  "knowledge": {
+   "prices": "black and white 2 rupees per side, colour 10 rupees per side, scanning 5 rupees per page, spiral binding from 40 rupees",
+   "minimum": "minimum bulk order 50 pages",
+   "hours": "Monday to Saturday, 9:30 AM to 7 PM; closed on Sunday"
+  },
+  "slots": {
+   "document_type": {
+    "type": "text",
+    "describe": "what kind of documents they need printed"
+   },
+   "pages": {
+    "type": "number",
+    "min": 1,
+    "max": 100000,
+    "describe": "how many pages"
+   },
+   "colour": {
+    "type": "choice",
+    "describe": "colour or black and white",
+    "options": {
+     "colour": [
+      "रंगीन",
+      "कलर"
+     ],
+     "bw": [
+      "ब्लैक एंड व्हाइट",
+      "सादा"
+     ]
+    },
+    "labels": {
+     "colour": "रंगीन",
+     "bw": "ब्लैक एंड व्हाइट"
+    },
+    "reask": {
+     "ambiguous": "colour_pick"
+    }
+   },
+   "sides": {
+    "type": "choice",
+    "describe": "single or double sided",
+    "options": {
+     "single": [
+      "एक तरफ़",
+      "सिंगल साइड"
+     ],
+     "double": [
+      "दोनों तरफ़",
+      "डबल साइड"
+     ]
+    },
+    "labels": {
+     "single": "एक तरफ़",
+     "double": "दोनों तरफ़"
+    },
+    "reask": {
+     "ambiguous": "sides_pick"
+    }
+   },
+   "extras": {
+    "type": "choice",
+    "describe": "whether they also need scanning or spiral binding",
+    "options": {
+     "none": [
+      "कुछ नहीं",
+      "बस इतना"
+     ],
+     "scanning": [
+      "स्कैनिंग"
+     ],
+     "binding": [
+      "बाइंडिंग",
+      "स्पाइरल"
+     ],
+     "both": [
+      "दोनों चाहिए",
+      "स्कैनिंग और बाइंडिंग"
+     ]
+    },
+    "labels": {
+     "none": "कुछ नहीं",
+     "scanning": "स्कैनिंग",
+     "binding": "बाइंडिंग",
+     "both": "दोनों चाहिए"
+    },
+    "reask": {
+     "ambiguous": "extras_pick"
+    }
+   },
+   "company_name": {
+    "type": "text",
+    "describe": "the company's name"
+   },
+   "contact_number": {
+    "type": "digits",
+    "length": 10,
+    "describe": "the authorised person's contact number"
+   }
+  },
+  "plan": {
+   "collect": [
+    {
+     "field": "adult",
+     "yes_no": true,
+     "ask": "English: whether the caller is 18 or older"
+    },
+    {
+     "field": "document_type"
+    },
+    {
+     "field": "pages"
+    },
+    {
+     "field": "colour"
+    },
+    {
+     "field": "sides"
+    },
+    {
+     "field": "extras"
+    },
+    {
+     "field": "for_company",
+     "yes_no": true,
+     "ask": "English: whether the order is for a company"
+    },
+    {
+     "field": "company_name",
+     "only_if": "for_company"
+    },
+    {
+     "field": "contact_number",
+     "only_if": "for_company"
+    }
+   ],
+   "checks": [
+    {
+     "field": "adult",
+     "is": "no",
+     "then": "under_18"
+    },
+    {
+     "field": "pages",
+     "op": "lt",
+     "value": 50,
+     "then": "below_minimum"
+    },
+    {
+     "field": "pages",
+     "op": "gt",
+     "value": 2000,
+     "then": "manager"
+    }
+   ],
+   "triggers": [
+    {
+     "name": "urgent",
+     "means": "English: needs it urgently or the same day",
+     "phrases": [
+      "आज ही चाहिए",
+      "अर्जेंट चाहिए"
+     ],
+     "then": "manager"
+    },
+    {
+     "name": "special_paper",
+     "means": "English: needs special paper",
+     "phrases": [
+      "स्पेशल पेपर",
+      "खास कागज़"
+     ],
+     "then": "manager"
+    },
+    {
+     "name": "quotation",
+     "means": "English: wants a quotation for a company",
+     "phrases": [
+      "कोटेशन चाहिए",
+      "कंपनी के लिए कोटेशन"
+     ],
+     "then": "manager"
+    },
+    {
+     "name": "prohibited",
+     "means": "English: wants forged certificates, altered official documents or illegal material",
+     "phrases": [
+      "नकली सर्टिफिकेट",
+      "सरकारी कागज़ बदलना"
+     ],
+     "then": "refused"
+    },
+    {
+     "name": "not_interested",
+     "means": "English: doesn't want to go ahead",
+     "phrases": [
+      "मुझे नहीं चाहिए",
+      "रुचि नहीं है"
+     ],
+     "then": "not_interested"
+    }
+   ],
+   "outcomes": {
+    "manager": {
+     "kind": "handover",
+     "says": "English: the shop manager will call back about it before any price or date is confirmed"
+    },
+    "under_18": {
+     "kind": "refuse",
+     "says": "English: explains politely that the order can't be taken directly and asks an adult (18 or older) to contact the shop"
+    },
+    "below_minimum": {
+     "kind": "end",
+     "says": "English: says the minimum bulk order is 50 pages and thanks them"
+    },
+    "refused": {
+     "kind": "refuse",
+     "says": "English: politely says the shop can't take that kind of job, and thanks them"
+    },
+    "not_interested": {
+     "kind": "end",
+     "says": "English: thanks them and ends without pressure"
+    }
+   },
+   "final": {
+    "action": "record",
+    "what": "English: the enquiry, for staff to call back"
+   }
+  }
+ },
+ "clinic": {
+  "agent": {
+   "name": "लघु",
+   "company": "संजीवनी फ़ैमिली क्लिनिक",
+   "company_en": "Sanjeevani Family Clinic",
+   "persona": "English: answers calls to book clinic appointments."
+  },
+  "knowledge": {
+   "mehra": "Dr. Mehra, general physician: every day except Sunday, 9 am to 1 pm and 5 pm to 8 pm",
+   "khan": "Dr. Khan, child specialist: Monday, Wednesday and Friday, 10 am to 2 pm",
+   "iyer": "Dr. Iyer, skin specialist: Tuesday and Saturday, 4 pm to 8 pm",
+   "fees": "500 rupees for Dr. Mehra, 700 rupees for Dr. Khan and Dr. Iyer; follow-up within 7 days is free"
+  },
+  "slots": {
+   "patient_name": {
+    "type": "name",
+    "describe": "the patient's name"
+   },
+   "patient_age": {
+    "type": "number",
+    "min": 0,
+    "max": 110,
+    "describe": "the patient's age in years"
+   },
+   "problem_kind": {
+    "type": "choice",
+    "describe": "what kind of problem it is",
+    "options": {
+     "skin": [
+      "त्वचा",
+      "स्किन",
+      "बाल",
+      "नाखून"
+     ],
+     "other": [
+      "बुखार",
+      "खांसी",
+      "दर्द",
+      "कुछ और"
+     ]
+    },
+    "labels": {
+     "skin": "त्वचा, बाल या नाखून",
+     "other": "कुछ और"
+    },
+    "reask": {
+     "ambiguous": "problem_pick"
+    }
+   },
+   "doctor": {
+    "type": "choice",
+    "describe": "the doctor",
+    "options": {
+     "mehra": [
+      "डॉक्टर मेहरा",
+      "मेहरा"
+     ],
+     "khan": [
+      "डॉक्टर खान",
+      "खान"
+     ],
+     "iyer": [
+      "डॉक्टर अय्यर",
+      "अय्यर"
+     ]
+    },
+    "labels": {
+     "mehra": "डॉक्टर मेहरा",
+     "khan": "डॉक्टर खान",
+     "iyer": "डॉक्टर अय्यर"
+    }
+   },
+   "visit": {
+    "type": "time",
+    "min": 0,
+    "max": 7,
+    "describe": "the day and morning or evening of the visit"
+   }
+  },
+  "plan": {
+   "collect": [
+    {
+     "field": "patient_name"
+    },
+    {
+     "field": "patient_age"
+    },
+    {
+     "field": "problem_kind"
+    },
+    {
+     "field": "visit"
+    }
+   ],
+   "decide": [
+    {
+     "field": "doctor",
+     "rules": [
+      {
+       "when": {
+        "patient_age": {
+         "lt": 14
+        }
+       },
+       "is": "khan"
+      },
+      {
+       "when": {
+        "problem_kind": "skin"
+       },
+       "is": "iyer"
+      }
+     ],
+     "otherwise": "mehra"
+    }
+   ],
+   "checks": [
+    {
+     "allow": [
+      {
+       "doctor": "mehra",
+       "visit_weekday": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat"
+       ],
+       "visit_part": [
+        "morning",
+        "evening"
+       ]
+      },
+      {
+       "doctor": "khan",
+       "visit_weekday": [
+        "mon",
+        "wed",
+        "fri"
+       ],
+       "visit_part": [
+        "morning"
+       ]
+      },
+      {
+       "doctor": "iyer",
+       "visit_weekday": [
+        "tue",
+        "sat"
+       ],
+       "visit_part": [
+        "evening"
+       ]
+      }
+     ],
+     "then": "not_then"
+    }
+   ],
+   "triggers": [
+    {
+     "name": "emergency",
+     "means": "English: describes an emergency (chest pain, breathing trouble, heavy bleeding)",
+     "phrases": [
+      "सीने में दर्द",
+      "सांस नहीं आ रही"
+     ],
+     "then": "hospital"
+    },
+    {
+     "name": "reports",
+     "means": "English: asks about reports, test results or medicines",
+     "phrases": [
+      "रिपोर्ट के बारे में",
+      "दवाई के बारे में"
+     ],
+     "then": "reception"
+    },
+    {
+     "name": "reschedule",
+     "means": "English: wants to cancel or reschedule an appointment",
+     "phrases": [
+      "अपॉइंटमेंट रद्द करना",
+      "अपॉइंटमेंट आगे करना"
+     ],
+     "then": "call_reception"
+    }
+   ],
+   "outcomes": {
+    "reception": {
+     "kind": "handover",
+     "says": "English: connects them to the reception"
+    },
+    "hospital": {
+     "kind": "refuse",
+     "says": "English: tells them to go to the nearest hospital right away; nothing is booked"
+    },
+    "call_reception": {
+     "kind": "end",
+     "says": "English: says to call the reception during clinic hours for that"
+    },
+    "not_then": {
+     "kind": "ask_again",
+     "field": "visit",
+     "says": "English: says when that doctor works"
+    }
+   },
+   "final": {
+    "action": "book",
+    "what": "English: the appointment"
+   }
+  }
+ }
+}

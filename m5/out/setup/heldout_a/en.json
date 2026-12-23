@@ -1,0 +1,20 @@
+{
+ "greeting": "I am Laghu from Sri Lakshmi Foods. May I speak with you now?",
+ "goodbye_polite": "Thank you for your time. Have a nice day.",
+ "confirm_readback": "You have ordered {packet_quantity} packets of {item}, to be delivered at {delivery_address} on {delivery_time}. The total amount is {total} rupees. Shall I place the order?",
+ "ask_item": "Which snack or sweet would you like to order? Options are: mixture, chakli, kodubale, mysore pak.",
+ "ask_quantity": "Ask for the number of packets, noting the maximum of five.",
+ "ask_delivery_time": "On which day and at what time would you like the delivery? For example, tomorrow morning or Saturday evening.",
+ "ask_address": "Please provide the full delivery address.",
+ "ask_area": "What is your locality or area?",
+ "ask_phone": "Please give your 10‑digit phone number.",
+ "ask_first_time": "Are you a first‑time customer? If yes, you will receive a 10 % discount.",
+ "order_success": "Your order has been successfully booked. Thank you!",
+ "bulk_request_line": "Your order is a large amount, please provide your phone number and our team will contact you.",
+ "ask_special_request": "Do you have any special request or note for a bulk order?",
+ "ask_phone_bulk": "Please provide your 10‑digit phone number, our team will get back to you.",
+ "item_ambiguous": "Please tell which snack you would like to order. Options are mixture, chakli, kodubale, or mysore pak.",
+ "callback_scheduled_line": "Our team will contact you shortly. Thank you!",
+ "go_ahead": "Do you want to change anything now? Say yes to change, no to end the call.",
+ "confirm_bulk_prompt": "Shall I record your special request?"
+}

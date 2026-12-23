@@ -1,0 +1,12 @@
+{
+ "ok": false,
+ "errors": [
+  "the plan has no \"collect\" list of fields"
+ ],
+ "warnings": [],
+ "check_rounds": 5,
+ "minutes": 8.1,
+ "requests": 9,
+ "test_calls": 0,
+ "passed": 0
+}

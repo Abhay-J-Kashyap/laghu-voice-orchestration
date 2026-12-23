@@ -1,0 +1,61 @@
+{
+ "plan": {
+  "final": {
+   "action": "book",
+   "what": "Appointment booked with the selected doctor at the chosen day and time"
+  }
+ },
+ "slots": {
+  "patient_name": {
+   "type": "name",
+   "describe": "the patient's name"
+  },
+  "patient_age": {
+   "type": "number",
+   "min": 0,
+   "max": 120,
+   "describe": "the patient's age in years"
+  },
+  "problem": {
+   "type": "text",
+   "describe": "brief description of the health problem"
+  },
+  "doctor": {
+   "type": "choice",
+   "options": {
+    "dr_mehra": [
+     "डॉ. मेहरा",
+     "डॉ मेहरा",
+     "मेहरा सर",
+     "डॉ. मेहरा जी"
+    ],
+    "dr_khan": [
+     "डॉ. खान",
+     "डॉ खान",
+     "खान सर",
+     "डॉ. खान जी"
+    ],
+    "dr_iyer": [
+     "डॉ. आयर",
+     "डॉ आयर",
+     "आयर सर",
+     "डॉ. आयर जी"
+    ]
+   },
+   "labels": {
+    "dr_mehra": "डॉ. मेहरा",
+    "dr_khan": "डॉ. खान",
+    "dr_iyer": "डॉ. आयर"
+   },
+   "reask": {
+    "ambiguous": "कृपया डॉक्टर का चयन स्पष्ट रूप से बताइए: डॉ. मेहरा, डॉ. खान या डॉ. आयर।"
+   }
+  },
+  "appointment_time": {
+   "type": "time",
+   "min": 0,
+   "max": 7,
+   "describe": "desired appointment day (within next 7 days) and part of day (morning or evening)"
+  }
+ }
+}

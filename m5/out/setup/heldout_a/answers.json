@@ -1,0 +1,34 @@
+[
+ {
+  "q": "What are the exact delivery zones beyond the 5 km radius and the corresponding delivery charges?",
+  "a": "no exact delivery zones as such. delivery charges is 20 rupees per kilometer."
+ },
+ {
+  "q": "What is the policy for same‑day delivery if stock is insufficient – do you offer partial fulfillment or suggest alternatives?",
+  "a": "if there is some stock left but is lesser then what the customer has requested for, we will try for partial fulfillment if the users want. if not, we will suggest an alternative."
+ },
+ {
+  "q": "Are there any specific payment methods accepted over the phone or on delivery?",
+  "a": "over the phone, UPI and bank transfer is applicable. on delivery, cash-on-delivery is applicable."
+ },
+ {
+  "q": "Do you have a minimum order amount for delivery beyond the free‑delivery threshold?",
+  "a": "for any one particular type of item, minimum order quantity is 250 grams. But, assorted options are available too if user is not interested in same type"
+ },
+ {
+  "q": "What is the procedure for handling cancellations or modifications after an order is confirmed?",
+  "a": "no cancellations or modifications as food will go to waste"
+ },
+ {
+  "q": "Is there a limit on the number of packets per order for each product type?",
+  "a": "5 packets"
+ },
+ {
+  "q": "Do you offer any discounts or promotions that should be mentioned during the call?",
+  "a": "for first time customers, offer a discount of 10%. other promotions are mainly during festivals"
+ },
+ {
+  "q": "What information should be recorded in the order system (e.g., customer name, phone, address, order details, special requests)?",
+  "a": "The order system should record the customer's full name, phone number, delivery address and area. It should also capture the items ordered (mixture, chakli, kodubale, mysore pak, etc.), quantity, packet size, individual prices and total order amount, including delivery charges."
+ }
+]

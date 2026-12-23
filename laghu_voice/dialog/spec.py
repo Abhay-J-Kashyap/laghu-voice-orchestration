@@ -79,10 +79,21 @@ class Tool:
     events: list[dict] = field(default_factory=list)
     mock: list[dict] = field(default_factory=list)
     commits: bool = False          # books, pays or commits to something: only after a yes (check())
+    # for a tool that commits: the events that mean it went through. Unset: the events of rules that need
+    # `outcome: ok`. Until one of them happens, the agent may not say the thing is done (guard.claims_done).
+    done: list[str] | None = None
 
     @property
     def event_names(self) -> set[str]:
         return {e["then"] for e in self.events}
+
+    @property
+    def done_events(self) -> set[str]:
+        if not self.commits:
+            return set()
+        if self.done is not None:
+            return set(self.done)
+        return {e["then"] for e in self.events if (e.get("if") or {}).get("outcome") in ("ok", ["ok"])}
 
 
 @dataclass
@@ -135,6 +146,7 @@ class Spec:
     path: Path | None = None
     warnings: list[str] = field(default_factory=list)
     generated: bool = False        # written by the setup tool: some things are refused that a person may do
+    raw_lines: tuple = ()          # the line keys the spec defined itself (the rest are the engine's defaults)
 
     start = "greet"
 
@@ -254,6 +266,7 @@ def load_spec(path: str | Path, generated: bool = False) -> Spec:
 
 
 def build_spec(raw: dict, path: Path | None = None, generated: bool = False) -> Spec:
+    own_lines = tuple((raw.get("lines") or {}).keys())
     raw = with_defaults(raw)
     lines, bad = {}, []
     for k, v in (raw.get("lines") or {}).items():
@@ -276,7 +289,7 @@ def build_spec(raw: dict, path: Path | None = None, generated: bool = False) -> 
         agent=raw["agent"], timing=raw.get("timing") or {}, context=raw.get("context") or {},
         knowledge=raw.get("knowledge") or {}, slots=slots, intents=intents, lines=lines,
         backend=raw.get("backend") or {"provider": "mock"}, tools=tools, states=states,
-        global_=raw.get("global") or {}, path=path, generated=generated)
+        global_=raw.get("global") or {}, path=path, generated=generated, raw_lines=own_lines)
     _commit_defaults(spec)
     check(spec)
     return spec
@@ -402,6 +415,10 @@ def check(spec: Spec) -> None:
         todo += [t for t in list(st.on.values()) + ([st.next] if st.next else []) if t in spec.states]
     errors += [f"state {n}: unreachable" for n in spec.states if n not in seen]
     errors += _check_outcomes_and_commits(spec)
+    errors += _check_claims(spec)
+    if spec.generated:
+        errors += _check_go_ahead(spec)
+        errors += _check_routes_and_readbacks(spec)
     errors += _check_lines_against_slots_and_facts(spec)
     errors += _check_spoken_form(spec)
     if spec.generated:
@@ -517,6 +534,21 @@ def _check_mock(spec: Spec, t: Tool) -> list[str]:
     if t.mock[-1].get("if") and not _mock_covers(spec, t.mock):
         errors.append(f"tool {t.name}: when no mock answer matches, the tool fails and the call is handed over; end "
                       f"the mock list with an answer without \"if\"")
+    # Amendment 16 (held-out A): {"total": "{total}"} in a mock answer. A mock looks values up, it works nothing out:
+    # a value nothing has set before the tool runs (only the tool itself saves it) comes back empty, and the
+    # read-back says an empty amount.
+    others = set()
+    for o in spec.tools.values():
+        if o.name != t.name:
+            others |= set(o.save)
+    known = BUILTIN_VARS | set(spec.slots) | set(spec.context) | others | \
+        set((spec.backend.get("start") or {}).get("save", {})) | {k for st in spec.states.values() for k in st.with_}
+    unset = sorted({name for m in t.mock for v in _leaves(m.get("data") or {}) if isinstance(v, str)
+                    for name, _ in _PLACEHOLDER.findall(v) if name not in known})
+    for name in unset:
+        errors.append(f"tool {t.name}: its mock answer's data says {{{name}}}, which nothing sets before the tool "
+                      f"runs, so it comes back empty; a mock can't work a value out: write the value itself (from the "
+                      f"facts), or leave the field out")
     return errors
 
 
@@ -533,6 +565,118 @@ def _mock_covers(spec: Spec, mock: list[dict]) -> bool:
         want = next(iter(m["if"].values()))
         named |= set(want) if isinstance(want, list) else {want}
     return set(sl.options) <= named
+
+
+def _check_go_ahead(spec: Spec) -> list[str]:
+    """In a generated spec, the question after a no at the read-back before a commit is the engine's go_ahead line."""
+    errors = []
+    if "go_ahead" in (spec.raw_lines or ()):
+        errors.append("line go_ahead: it comes with the engine; don't define it")
+    for st in spec.states.values():
+        if st.expect != "yes_no" or not _reaches_commit(spec, st.on.get("yes")):
+            continue
+        f = spec.states.get(st.on.get("no") or "")
+        if f is not None and f.expect == "yes_no" and f.say != "go_ahead":
+            errors.append(f"state {f.name}: after a no at the read-back ({st.name}) it must say the engine's line "
+                          f"go_ahead (\"go ahead, or leave it for now? or say what to change\"), with yes -> "
+                          f"{st.name}, no -> a goodbye; a question like \"do you want to change anything?\" makes "
+                          f"\"no, nothing to change\" a cancel")
+    return errors
+
+
+def _check_routes_and_readbacks(spec: Spec) -> list[str]:
+    """Amendment 16 (held-out C): the approved spec defined four intents for the manager rules and routed none (the
+    engine treats such a turn as unclear), and its question before the booking read nothing back."""
+    errors = []
+    routed = set(spec.global_) | {ev for st in spec.states.values() for ev in st.on}
+    for it in spec.intents.values():
+        if it.name not in routed:
+            errors.append(f"intent {it.name}: nothing routes it (no state's on, no global), so the agent ignores it; "
+                          f"route it or remove it")
+    for st in spec.states.values():
+        if st.expect != "yes_no" or st.say not in spec.lines:
+            continue
+        commit = _commit_after(spec, st.on.get("yes"))
+        if commit is None:
+            continue
+        ln = spec.lines[st.say]
+        named = {n for n, _ in _PLACEHOLDER.findall((ln.text or "") + " " + (ln.example or "")) if n in spec.slots}
+        if not named:
+            errors.append(f"line {st.say}: the question before {commit} repeats none of the details; read them back "
+                          f"({{slot:format}}) before asking to go ahead")
+    return errors
+
+
+def _commit_after(spec: Spec, name: str | None) -> str | None:
+    """The tool that commits reached from `name` before any question or ending, through tools that don't commit
+    (C: yes -> a price tool -> the booking), or None."""
+    todo, seen = [name], set()
+    while todo:
+        n = todo.pop()
+        if not n or n in seen or n not in spec.states:
+            continue
+        seen.add(n)
+        st = spec.states[n]
+        if st.expect or st.end:
+            continue
+        if st.tool:
+            t = spec.tools.get(st.tool)
+            if t is not None and t.commits:
+                return t.name
+            todo += list(st.on.values())
+        if st.next:
+            todo.append(st.next)
+    return None
+
+
+def _check_claims(spec: Spec) -> list[str]:
+    """A line that says a booking, payment or registration is done is said only after a tool that commits went
+    through. Found in the read-backs of two MBA runs: "...सत्र बुक किया गया है। क्या यह सही है?" before the booking."""
+    from .guard import claims_done        # guard imports this module
+
+    errors = []
+    commits = {t.name: t for t in spec.tools.values() if t.commits}
+    for t in commits.values():
+        if not t.done_events:
+            errors.append(f"tool {t.name}: it commits, so say which events mean it went through: add "
+                          f"\"done\": [event, ...], or an event rule with \"if\": {{\"outcome\": \"ok\"}}")
+        elif t.done_events - t.event_names:
+            errors.append(f"tool {t.name}: done names unknown events {sorted(t.done_events - t.event_names)}")
+    if not commits:
+        if spec.generated:                # a hand-written spec without one (the loan agent) isn't checked
+            for ln in spec.lines.values():
+                claim = claims_done(ln.text if not ln.llm else ln.example)
+                if claim:
+                    errors.append(f"line {ln.key}: \"{claim}\" says something is done, but no tool is marked "
+                                  f"\"commits\": true; mark the tool that books or pays")
+        return errors
+    # every state reachable before any commit has gone through: walk from the start and the global targets,
+    # never across a "went through" event
+    before: set[str] = set()
+    todo = [spec.start] + list(spec.global_.values())
+    while todo:
+        n = todo.pop()
+        if n in before or n not in spec.states:
+            continue
+        before.add(n)
+        st = spec.states[n]
+        for ev, t in st.on.items():
+            if st.tool in commits and ev in commits[st.tool].done_events:
+                continue
+            todo.append(t)
+        if st.next:
+            todo.append(st.next)
+    for name in sorted(before):
+        st = spec.states[name]
+        if not st.say or st.say not in spec.lines:
+            continue
+        ln = spec.lines[st.say]
+        claim = claims_done(ln.example if ln.llm else ln.text)
+        if claim:
+            errors.append(f"line {ln.key}: \"{claim}\" says it is done, but state {name} is reached before "
+                          f"{' or '.join(sorted(commits))} has gone through. Before the booking say what will "
+                          f"happen (\"बुक किया जाएगा\") or ask (\"क्या मैं बुक कर दूँ?\")")
+    return errors
 
 
 def _check_outcomes_and_commits(spec: Spec) -> list[str]:

@@ -7,12 +7,15 @@
 Steps, each saved in the output folder so a run can be read afterwards:
 1. questions.json: up to 8 questions about facts the description lacks; the person answers in the terminal.
    Nothing is ever made up: an unanswered question is a fact the agent won't state.
-2. Drafting, in three requests so each fits Groq's per-minute limit: the basics (persona, facts, slots,
-   intents), the flow (states, tools, the lines it needs), then the lines in batches.
-3. The checker (spec.check, generated mode). Errors go back to the model as a patch request, at most 3 rounds.
-4. Simulated calls: one per kind of caller (setup/simulate.py). Failures go back as a patch request, at most 2
-   rounds; only the failed callers are rerun, and the checker runs again after each patch.
-5. review.md: every Hindi line with its English meaning, the flow, the facts, the warnings, the test calls.
+2. Drafting, in three requests so each fits Groq's per-minute limit: the basics (persona, facts, slots), the
+   call plan (setup/plan.py: fields, checks, triggers, outcomes, the final action), then the lines in batches.
+   Code builds the states, tools and routes from the plan (Amendment 16); the model never writes them.
+3. The checker (spec.check, generated mode, plus the plan's own line checks). Errors go back to the model as a
+   patch request on the plan, the lines or the basics, at most 5 rounds; the spec is rebuilt after each.
+4. Simulated calls: one per kind of caller and one per rule of the plan (setup/simulate.py). Failures go back as
+   a patch request, at most 2 rounds; only the failed callers are rerun, and the checker runs again after each.
+5. review.md: the plan as a checklist first, then every Hindi line with its English meaning, the flow, the
+   facts, the warnings, the test calls. plan.json is kept beside spec.yaml (approve copies both).
    Nobody edits spec.yaml by hand; `approve` copies it to agents/.
 """
 from __future__ import annotations
@@ -32,10 +35,12 @@ from pathlib import Path
 import yaml
 
 from ..dialog.spec import SpecError, build_spec
-from .guide import GUIDE
+from .guide import GUIDE, PLAN_GUIDE
+from .plan import build, checklist, line_problems, lines_needed, plan_problems
 
 MAX_QUESTIONS = 8
 CHECK_ROUNDS = 5
+PLAN_TRIES = 3           # the plan request, asked again with what was wrong (Amendment 16 addendum)
 SIM_ROUNDS = 2
 LINE_BATCH = 10
 
@@ -116,19 +121,35 @@ class Drafter:
         return [str(q) for q in out.get("questions", [])][:MAX_QUESTIONS]
 
     async def basics(self) -> dict:
-        sys_ = GUIDE + ("\n\nWrite the first part of the spec: agent, knowledge, slots and intents, as one JSON "
-                        "object with those four keys. Collect only what the use case needs.")
+        sys_ = GUIDE + ("\n\nWrite the first part of the spec: agent, knowledge and slots, as one JSON object with "
+                        "those three keys. Collect only what the use case needs: a slot for each detail the call "
+                        "asks for.")
         out = await self.ask(sys_, self._brief())
-        return {k: out.get(k) or {} for k in ("agent", "knowledge", "slots", "intents")}
+        return {k: out.get(k) or {} for k in ("agent", "knowledge", "slots")}
 
-    async def flow(self, basics: dict) -> dict:
-        sys_ = GUIDE + ("\n\nWrite the flow: states, tools and global, as one JSON object with those keys, plus "
-                        '"lines_needed": {"<line key>": {"kind": "fixed" | "template" | "llm", "purpose": '
-                        '"English: what the line says"}} for every line your states say and every re-ask line '
-                        "your slots name (not the engine's own lines).")
-        user = self._brief() + "\n\nTHE SPEC SO FAR:\n" + json.dumps(basics, ensure_ascii=False)
-        out = await self.ask(sys_, user, max_tokens=5000)
-        return {k: out.get(k) or {} for k in ("states", "tools", "global", "lines_needed")}
+    async def plan(self, basics: dict) -> dict:
+        """The call plan (Amendment 16): data that code builds the flow from, and any slots it needs that the basics
+        lack ({"plan": ..., "slots": {new or changed slots}}). An unbuildable plan is asked for again with what was
+        wrong, up to PLAN_TRIES in all; then setup stops."""
+        sys_ = GUIDE + "\n\n" + PLAN_GUIDE + (
+            '\n\nWrite the plan for this use case, as one JSON object {"plan": {...}, "slots": {...}}. Every rule the '
+            "description and the owner's answers give is a check, a decide or a trigger. \"slots\" holds only the "
+            "slots the plan needs that the spec so far lacks or has wrong (a choice slot of categories that a rule "
+            "tests, in place of a text slot), in the slot format above; {} if none.")
+        user = self._brief() + "\n\nTHE SPEC SO FAR (agent, knowledge, slots):\n" + json.dumps(basics, ensure_ascii=False)
+        ask, problems = user, []
+        for k in range(PLAN_TRIES):
+            reply = await self.ask(sys_, ask, max_tokens=5000)
+            out = {"plan": _unwrap_plan(reply), "slots": reply.get("slots") if isinstance(reply.get("slots"), dict)
+                   else {}}
+            problems = plan_problems(out["plan"], {**(basics.get("slots") or {}), **out["slots"]})
+            if not problems:
+                return out
+            if k + 1 < PLAN_TRIES:
+                log(f"   the plan is unusable ({'; '.join(problems[:4])}); asking again")
+                ask = (user + "\n\nYOUR LAST ANSWER (fix it, and answer with the whole plan and any slots):\n" +
+                       json.dumps(out, ensure_ascii=False) + "\n\nWHAT WAS WRONG: " + "; ".join(problems))
+        raise RuntimeError(f"the plan was unusable {PLAN_TRIES} times: {'; '.join(problems)}")
 
     async def lines(self, basics: dict, needed: dict, keep: Path | None = None) -> tuple[dict, dict]:
         """The lines, in batches. Returns (lines, English meanings). A batch kept from an earlier run is reused."""
@@ -183,23 +204,33 @@ class Drafter:
         out = await self.ask(sys_, json.dumps(text, ensure_ascii=False), max_tokens=1500)
         return {k: str(v) for k, v in out.items() if k in lines and isinstance(v, (str, int, float))}
 
-    async def patch(self, raw: dict, en: dict, problems: list[str], what: str) -> tuple[dict, dict]:
-        """Fix problems: the model returns replacements for whole items; null removes one."""
-        sys_ = GUIDE + ("\n\nFix the problems listed by changing the spec as little as possible. Answer as JSON "
-                        '{"<section>": {"<key>": <the whole new item, or null to remove it>}} with sections among '
-                        "agent, knowledge, slots, intents, tools, states, global, lines. A new or changed line "
-                        'carries its English meaning: {"lines": {"<key>": {"text" or "llm"+"example": ..., '
-                        '"en": "..."}}}. Never add a fact the use case doesn\'t give. Send ONLY the items you '
-                        "change (never repeat an unchanged line or state): the reply must stay short.")
+    async def patch(self, src: dict, en: dict, problems: list[str], what: str) -> tuple[dict, dict]:
+        """Fix problems in the plan, the lines or the basics; the states are code's (Amendment 16) and are shown only
+        so the problems can be read. The model returns replacements for whole items (null removes one), and the
+        whole plan when it changes the plan."""
+        sys_ = GUIDE + "\n\n" + PLAN_GUIDE + (
+            "\n\nFix the problems listed by changing as little as possible. The states, tools and routes are built "
+            "by code from the plan: you can't edit them; change the plan (or a line, a slot, a fact) so the built "
+            'flow is right. Answer as JSON {"<section>": {"<key>": <the whole new item, or null to remove it>}} '
+            'with sections among agent, knowledge, slots, lines, and "plan": {only the parts of the plan you '
+            'change: "triggers": [the changed or new triggers, whole, by name; {"name": ..., "remove": true} removes '
+            'one], "outcomes": {"<name>": <the whole outcome, or null>}, "final": {the keys you change}, "collect" '
+            'or "checks": the whole new list}. A new or changed line carries its English meaning: {"lines": '
+            '{"<key>": {"text" or "llm"+"example": ..., "en": "..."}}}. Never add a fact or a rule the use case '
+            "doesn't give. Send ONLY what you change: the reply must stay short.")
         user = (self._brief() + f"\n\n{what}:\n" + "\n".join(f"- {p}" for p in problems) +
-                "\n\nTHE SPEC (lines not named in the problems are shortened to their kind):\n" +
-                json.dumps(_context_for(raw, problems), ensure_ascii=False))
+                "\n\nTHE SPEC (lines not named in the problems are shortened to their kind; states, tools and global "
+                "are built from the plan, shown read-only):\n" + json.dumps(_context_for(src, problems),
+                                                                            ensure_ascii=False))
         out = await self.ask(sys_, user, max_tokens=5000)
-        raw = copy.deepcopy(raw)
+        src = copy.deepcopy(src)
+        raw = src
         en = dict(en)
         for section, items in out.items():
-            if section not in raw and section not in ("agent", "knowledge", "slots", "intents", "tools", "states",
-                                                       "global", "lines"):
+            if section == "plan" and isinstance(items, dict):
+                src["plan"] = merge_plan(src.get("plan") or {}, _unwrap_plan({"plan": items}))
+                continue
+            if section not in ("agent", "knowledge", "slots", "lines"):
                 continue
             if section == "agent" and isinstance(items, dict):
                 raw["agent"] = {**raw.get("agent", {}), **items}
@@ -223,7 +254,7 @@ class Drafter:
                     target[k] = {a: b for a, b in merged.items() if b is not None}
                 else:
                     target[k] = v
-        return normalize(raw, en)
+        return src, en
 
 
 def _partial(section: str, item: dict) -> bool:
@@ -284,6 +315,19 @@ def normalize(raw: dict, en: dict) -> tuple[dict, dict]:
             guess = guess_outcome(name, st["end"], st.get("outcome") or "")
             if guess is not None:
                 st["outcome"] = guess
+    states = raw.get("states") if isinstance(raw.get("states"), dict) else {}
+    for name, st in list(states.items()):
+        # "on": {"ok": {"say": "booked_line", "end": "booked", ...}}: a state written in place of its name
+        for ev, target in list((st.get("on") or {}).items()) if isinstance(st, dict) else ():
+            if isinstance(target, dict):
+                key, n = f"{name}_{ev}", 2
+                while key in states:
+                    key, n = f"{name}_{ev}_{n}", n + 1
+                states[key] = target
+                st["on"][ev] = key
+        if isinstance(st, dict) and isinstance(st.get("next"), dict):
+            key = f"{name}_next"
+            states[key], st["next"] = st["next"], key
     for name, slot in (raw.get("slots") or {}).items():
         reask = slot.get("reask") if isinstance(slot, dict) else None
         if not isinstance(reask, dict):
@@ -316,7 +360,136 @@ def normalize(raw: dict, en: dict) -> tuple[dict, dict]:
     _spoken_forms(raw)
     _options_in_questions(raw)
     _drop_unused_slots(raw)
+    for key in ENGINE_ONLY_LINES:                   # Amendment 16: a repair defined its own go_ahead (held-out A)
+        lines.pop(key, None)
+        en.pop(key, None)
+    wire_commits(raw, en)
     return raw, en
+
+
+# ------------------------------------------------------------------------- commits and the go-ahead question
+# Lines the engine owns and a generated spec may not define (spec._check_go_ahead refuses them).
+ENGINE_ONLY_LINES = ("go_ahead",)
+
+
+def wire_commits(d: dict, en: dict | None = None) -> None:
+    """Amendment 16: the structure the checker requires around a tool that commits, built by code, in a spec (with
+    "lines") or a flow draft (with "lines_needed"). The guide asked for it, the checker refused anything else, and the
+    drafter still got it wrong in the held-out runs, where repairs didn't recover:
+    - a tool that commits reached without a yes first gets a read-back of its own in front of it (yes -> the tool,
+      no -> a go-ahead question). Its line is the drafter's to write;
+    - the yes/no question after a no at a read-back says the engine's go_ahead, yes -> the read-back, no -> an ending
+      (or the built-in goodbye). Its own line, if nothing else says it, goes."""
+    states = d.get("states")
+    if not isinstance(states, dict):
+        return
+    tools = d.get("tools") if isinstance(d.get("tools"), dict) else {}
+    _confirm_before_commits(d, states, tools)
+    for name, st in list(states.items()):
+        if not isinstance(st, dict) or st.get("expect") != "yes_no" or not isinstance(st.get("on"), dict):
+            continue
+        if not _reaches_commit(states, tools, st["on"].get("yes")):
+            continue
+        fix = states.get(st["on"].get("no"))
+        if not isinstance(fix, dict) or fix.get("expect") != "yes_no":
+            continue                             # a no that ends the call, or asks for a value: nothing to wire
+        old = fix.get("say")
+        on = fix["on"] if isinstance(fix.get("on"), dict) else {}
+        no = on.get("no")
+        ends = no == "goodbye" or (isinstance(states.get(no), dict) and states[no].get("end") is not None)
+        fix["say"] = "go_ahead"
+        fix["on"] = {**on, "yes": name, "no": no if ends else "goodbye"}
+        if old and old != "go_ahead":
+            _drop_line_if_unsaid(d, en, old)
+
+
+def _reaches_commit(states: dict, tools: dict, name) -> bool:
+    """As spec._reaches_commit, on the raw dicts: a tool that commits, through states that only say or act."""
+    seen = set()
+    while isinstance(name, str) and name in states and name not in seen:
+        seen.add(name)
+        st = states[name]
+        if not isinstance(st, dict):
+            return False
+        if st.get("tool"):
+            t = tools.get(st["tool"])
+            return isinstance(t, dict) and t.get("commits") is True
+        if st.get("expect") or st.get("end") is not None:
+            return False
+        name = st.get("next")
+    return False
+
+
+def _confirm_before_commits(d: dict, states: dict, tools: dict) -> None:
+    """The walk of spec._check_outcomes_and_commits: from the start, every global target and every answer to a
+    question, through states that only act or say, to a tool that commits. Reached other than by a yes to a yes/no
+    question, the step into it is sent to a new read-back."""
+    def commits(st) -> bool:
+        t = tools.get(st.get("tool")) if isinstance(st, dict) else None
+        return isinstance(t, dict) and t.get("commits") is True
+
+    starts = [(None, None, "greet")] + [(None, None, t) for t in (d.get("global") or {}).values()
+                                         if isinstance(t, str)]
+    for name, st in states.items():
+        if isinstance(st, dict) and st.get("expect") and isinstance(st.get("on"), dict):
+            starts += [(name, ev, t) for ev, t in st["on"].items()
+                       if not (st["expect"] == "yes_no" and ev == "yes")]
+    found = []                                   # (the state stepping into it, its key, the commit state)
+    for src, ev, target in starts:
+        todo, seen = [(src, ev, target)], set()
+        while todo:
+            prev, key, n = todo.pop()
+            if not isinstance(n, str) or n in seen or not isinstance(states.get(n), dict):
+                continue
+            seen.add(n)
+            st = states[n]
+            if commits(st):
+                found.append((prev, key, n))
+                continue
+            if st.get("expect") or st.get("end") is not None:
+                continue
+            if st.get("tool"):
+                todo += [(n, ("on", e), t) for e, t in (st.get("on") or {}).items()]
+            if st.get("next"):
+                todo.append((n, ("next", None), st["next"]))
+    for prev, key, n in found:
+        if prev is None:
+            continue                             # the start or a global target is itself a commit: left to the checker
+        confirm = f"confirm_{n}"
+        if confirm not in states:
+            fix = _free_name(states, f"fix_{n}")
+            states[confirm] = {"say": confirm, "expect": "yes_no", "on": {"yes": n, "no": fix}}
+            states[fix] = {"say": "go_ahead", "expect": "yes_no", "on": {"yes": confirm, "no": "goodbye"}}
+            if isinstance(d.get("lines_needed"), dict):
+                d["lines_needed"][confirm] = {
+                    "kind": "template",
+                    "purpose": f"English: before {states[n]['tool']} runs, reads back the details it records, as "
+                               f"what WILL be done (never as done), then asks whether to go ahead (yes/no)"}
+        if isinstance(key, tuple) and key[0] == "next":
+            states[prev]["next"] = confirm
+        else:
+            k = key[1] if isinstance(key, tuple) else key
+            states[prev]["on"][k] = confirm
+
+
+def _free_name(states: dict, name: str) -> str:
+    key, n = name, 2
+    while key in states:
+        key, n = f"{name}_{n}", n + 1
+    return key
+
+
+def _drop_line_if_unsaid(d: dict, en: dict | None, key: str) -> None:
+    said = {st.get("say") for st in d["states"].values() if isinstance(st, dict)}
+    reasks = {v for sl in (d.get("slots") or {}).values() if isinstance(sl, dict)
+              for v in (sl.get("reask") or {}).values()}
+    if key in said or key in reasks:
+        return
+    for section in ("lines", "lines_needed"):
+        if isinstance(d.get(section), dict):
+            d[section].pop(key, None)
+    if en is not None:
+        en.pop(key, None)
 
 
 def _options_in_questions(raw: dict) -> None:
@@ -488,27 +661,83 @@ def thinking_off(model: str) -> dict:
     return {"reasoning_effort": "none"} if "qwen" in model.lower() else {}
 
 
-def _context_for(raw: dict, problems: list[str]) -> dict:
-    """The spec as the repair request sees it: the flow whole, the lines the problems name whole, the rest
-    shortened, so the request stays under Groq's per-request limit."""
+def _context_for(src: dict, problems: list[str]) -> dict:
+    """What the repair request sees: the plan whole, the lines the problems name whole, the rest shortened, and the
+    flow built from the plan (read-only), so the request stays under Groq's per-request limit."""
     text = " ".join(problems)
-    named = {k for k in raw.get("lines", {}) if re.search(rf"\b{re.escape(k)}\b", text)}
-    slots_named = {k for k in raw.get("slots", {}) if re.search(rf"\b{re.escape(k)}\b", text)}
+    named = {k for k in src.get("lines", {}) if re.search(rf"\b{re.escape(k)}\b", text)}
+    slots_named = {k for k in src.get("slots", {}) if re.search(rf"\b{re.escape(k)}\b", text)}
     lines = {k: (v if k in named else ("llm: " + v["llm"] if isinstance(v, dict) else "fixed"))
-             for k, v in raw.get("lines", {}).items()}
+             for k, v in src.get("lines", {}).items()}
     slots = {k: (v if k in slots_named else {x: v[x] for x in ("type", "describe", "reask") if x in v} |
                  ({"options": list(v["options"])} if "options" in v else {}))
-             for k, v in raw.get("slots", {}).items()}
-    return {"agent": raw.get("agent"), "knowledge": raw.get("knowledge"), "slots": slots,
-            "intents": raw.get("intents"), "tools": raw.get("tools"), "states": raw.get("states"),
-            "global": raw.get("global"), "lines": lines}
+             for k, v in src.get("slots", {}).items()}
+    out = {"agent": src.get("agent"), "knowledge": src.get("knowledge"), "slots": slots, "plan": src.get("plan"),
+           "lines": lines}
+    if not plan_problems(src.get("plan"), src.get("slots") or {}):
+        built = build(src)
+        out["built (read-only)"] = {k: built[k] for k in ("states", "tools", "global")}
+    return out
 
 
-def assemble(basics: dict, flow: dict, lines: dict) -> dict:
-    return {"agent": {**basics["agent"], "gender": "male"}, "knowledge": basics["knowledge"],
-            "slots": basics["slots"], "intents": basics["intents"], "lines": lines,
-            "backend": {"provider": "mock"}, "tools": flow["tools"], "states": flow["states"],
-            "global": flow["global"]}
+def _with_plan_slots(drafted: dict, basics: dict) -> tuple[dict, dict]:
+    """(the plan, the basics with the slots the plan added). A plan kept bare (no "plan" key) is the plan itself."""
+    if not isinstance(drafted.get("plan"), dict):
+        return drafted, basics
+    return drafted["plan"], {**basics, "slots": {**(basics.get("slots") or {}), **(drafted.get("slots") or {})}}
+
+
+def merge_plan(old: dict, new: dict) -> dict:
+    """A repair's plan into the plan: the parts it sent, merged (2026-12-23 clinic run: the repair sent only the
+    final action, and taking it as the whole plan deleted every field). A reply with "collect" and "final" both is
+    a whole plan."""
+    if isinstance(new.get("collect"), list) and isinstance(new.get("final"), dict):
+        return new
+    out = copy.deepcopy(old)
+    for key, val in new.items():
+        if key == "triggers" and isinstance(val, list):
+            items = {t.get("name"): t for t in out.get("triggers") or [] if isinstance(t, dict)}
+            for t in val:
+                if not isinstance(t, dict):
+                    continue
+                if t.get("remove"):
+                    items.pop(t.get("name"), None)
+                else:
+                    items[t.get("name")] = {**items.get(t.get("name"), {}), **t}
+            out["triggers"] = list(items.values())
+        elif key == "outcomes" and isinstance(val, dict):
+            merged = {**(out.get("outcomes") or {}), **val}
+            out["outcomes"] = {k: v for k, v in merged.items() if v is not None}
+        elif key == "final" and isinstance(val, dict):
+            out["final"] = {**(out.get("final") or {}), **val}
+        elif key in ("collect", "checks") and isinstance(val, list):
+            out[key] = val
+    return out
+
+
+def _unwrap_plan(out) -> dict:
+    """{"plan": {...}}, or the plan itself."""
+    if isinstance(out, dict) and isinstance(out.get("plan"), dict):
+        return out["plan"]
+    return out if isinstance(out, dict) else {}
+
+
+def sources(basics: dict, plan: dict, lines: dict) -> dict:
+    """What setup drafts and repairs (Amendment 16): the basics, the plan and the lines. The spec is built from it."""
+    return {"agent": basics.get("agent") or {}, "knowledge": basics.get("knowledge") or {},
+            "slots": basics.get("slots") or {}, "plan": plan, "lines": dict(lines)}
+
+
+def build_checked(src: dict, en: dict) -> tuple[dict, dict, dict, list[str], list[str], object | None]:
+    """The spec built from the sources and checked: (src, raw, en, errors, warnings, spec). The sources' lines take
+    what normalize did to them (acronyms spelled, digits as words), so a repair sees the lines as they'll be said."""
+    problems = plan_problems(src.get("plan"), src.get("slots") or {})
+    if problems:
+        return src, {}, en, problems, [], None
+    raw, en = normalize(build(src), en)
+    src = {**src, "lines": dict(raw.get("lines") or {})}
+    errors, warnings, spec = check_raw(raw)
+    return src, raw, en, errors + line_problems(src, raw), warnings, spec
 
 
 def check_raw(raw: dict) -> tuple[list[str], list[str], object | None]:
@@ -547,11 +776,17 @@ def dump_yaml(raw: dict, en: dict, header: str) -> str:
 
 # ---------------------------------------------------------------------------------------------- review
 def review(raw: dict, en: dict, spec, warnings: list[str], answers: list[dict], sims: list[dict],
-           history: list[str]) -> str:
-    a = raw["agent"]
+           history: list[str], src: dict | None = None) -> str:
+    src = src or {}
+    a = raw.get("agent") or src.get("agent") or {}
     r = [f"# Review: {a.get('company_en') or a.get('company')}", "",
-         "Read this, not the YAML. Approve with `python -m laghu_voice.setup approve <this folder>`.", "",
-         "## Who the agent is", "", a.get("persona", ""), "", "## What the agent may say as fact", ""]
+         "Read this, not the YAML. Approve with `python -m laghu_voice.setup approve <this folder>`.", ""]
+    if src.get("plan") and not plan_problems(src["plan"], src.get("slots") or {}):
+        # Amendment 16: the rules first, in plain English; check each against the description before approving
+        r += ["## The call plan: check every rule against your description", "",
+              "A rule that is missing or wrong here is a reason not to approve.", ""]
+        r += [f"- {x}" for x in checklist(src["plan"], src.get("slots") or {})] + [""]
+    r += ["## Who the agent is", "", a.get("persona", ""), "", "## What the agent may say as fact", ""]
     r += [f"- **{k}**: {v}" for k, v in raw.get("knowledge", {}).items()] or ["(none)"]
     r += ["", "## Your answers to its questions", ""]
     unknown = "*(not known: the agent won't state it)*"
@@ -648,22 +883,35 @@ async def _run_setup(description_path: Path, out: Path, setup_llm, agent_llm, an
     # 2. draft (each finished step is kept: a run stopped by the daily limit resumes instead of drafting again)
     emit("stage", stage="drafting")
     keep = out / "cache" / _draft_key(description, answers, getattr(setup_llm, "model", ""))
-    basics = await _kept(keep, "basics", "persona, facts, slots and intents", drafter.basics)
-    flow = await _kept(keep, "flow", "the flow", lambda: drafter.flow(basics))
-    log(f"drafting: {len(flow['lines_needed'])} lines ...")
-    lines, en = await drafter.lines(basics, flow["lines_needed"], keep=keep)
-    raw, en = normalize(assemble(basics, flow, lines), en)
+    basics = await _kept(keep, "basics", "persona, facts and slots", drafter.basics)
+    drafted = await _kept(keep, "plan", "the call plan", lambda: drafter.plan(basics))
+    plan, basics = _with_plan_slots(drafted, basics)
+    if plan_problems(plan, basics.get("slots") or {}):
+        # a broken plan kept by an earlier run: draft it again, and drop the lines and repairs built on it
+        log(f"drafting: the kept plan is unusable; drafting it again")
+        for f in [keep / "plan.json", keep / "repaired.json", *keep.glob("lines_*.json")]:
+            f.unlink(missing_ok=True)
+        plan, basics = _with_plan_slots(await _kept(keep, "plan", "the call plan", lambda: drafter.plan(basics)),
+                                        basics)
+    src = sources(basics, plan, {})
+    needed = lines_needed(src)
+    log(f"drafting: {len(needed)} lines ...")
+    lines, en = await drafter.lines(basics, needed, keep=keep)
+    src = sources(basics, plan, lines)
     repaired = keep / "repaired.json"                  # the checker's repairs so far: a stopped run resumes from them
     if repaired.exists():
         got = json.loads(repaired.read_text(encoding="utf-8"))
-        raw, en = got["raw"], got["en"]
-        log("checker repairs: kept from the last run")
-        emit("check", status="kept")
-    (out / "draft.json").write_text(json.dumps({"raw": raw, "en": en}, ensure_ascii=False, indent=1), encoding="utf-8")
+        # a repair kept from before Amendment 16 holds a flow, and one whose plan can't be built is no start: both dropped
+        if "src" in got and not plan_problems(got["src"].get("plan"), got["src"].get("slots") or {}):
+            src, en = got["src"], got["en"]
+            log("checker repairs: kept from the last run")
+            emit("check", status="kept")
 
     # 3. check and repair
     emit("stage", stage="checking")
-    errors, warnings, spec = check_raw(raw)
+    src, raw, en, errors, warnings, spec = build_checked(src, en)
+    (out / "draft.json").write_text(json.dumps({"src": src, "raw": raw, "en": en}, ensure_ascii=False, indent=1),
+                                    encoding="utf-8")
     emit("check", round=0, errors=errors[:20], n=len(errors))
     rounds = 0
     sims: list[dict] = []
@@ -674,19 +922,20 @@ async def _run_setup(description_path: Path, out: Path, setup_llm, agent_llm, an
             log(f"checker: {len(errors)} error(s); repair round {rounds}")
             for e in errors[:8]:
                 log(f"   {e}")
-            raw, en = await drafter.patch(raw, en, errors, "THE CHECKER'S ERRORS")
-            errors, warnings, spec = check_raw(raw)
+            src, en = await drafter.patch(src, en, errors, "THE CHECKER'S ERRORS")
+            src, raw, en, errors, warnings, spec = build_checked(src, en)
             emit("check", round=rounds, errors=errors[:20], n=len(errors))
-            repaired.write_text(json.dumps({"raw": raw, "en": en}, ensure_ascii=False), encoding="utf-8")
+            repaired.write_text(json.dumps({"src": src, "en": en}, ensure_ascii=False), encoding="utf-8")
         history.append(f"checker: {rounds} repair round(s); " + ("passed" if not errors else f"{len(errors)} error(s) left"))
         result.update(ok=not errors, errors=errors, warnings=warnings, check_rounds=rounds)
-        _write_spec(out, raw, en, description_path)          # what the test calls run, kept even if they crash
+        _write_spec(out, raw, en, description_path, src)     # what the test calls run, kept even if they crash
 
         # 4. simulate and repair
         if simulate and spec is not None:
             emit("stage", stage="testing")
             # the persona writer's reply is long (eight callers): on the setup model, not the caller model
-            personas = await write_personas(setup_llm, description, spec, seed="Setup test callers.")
+            personas = await write_personas(setup_llm, description, spec, seed="Setup test callers.",
+                                            plan=src["plan"])
             (out / "personas.json").write_text(json.dumps([p.__dict__ for p in personas], ensure_ascii=False,
                                                           indent=1), encoding="utf-8")
             emit("personas", personas=[{"id": p.id, "kind": p.kind, "expected": p.expected, "name": p.name}
@@ -729,14 +978,14 @@ async def _run_setup(description_path: Path, out: Path, setup_llm, agent_llm, an
                 log(f"{len(failed)} test call(s) failed; repair round {sim_round + 1}")
                 emit("repair", round=sim_round + 1, failed=[r["persona"]["id"] for r in failed])
                 try:
-                    new_raw, new_en = await drafter.patch(raw, en, failure_report(failed),
+                    new_src, new_en = await drafter.patch(src, en, failure_report(failed),
                                                           "TEST CALLS THAT FAILED (expected vs what happened)")
-                    errs, warns, new_spec = check_raw(new_raw)
+                    new_src, new_raw, new_en, errs, warns, new_spec = build_checked(new_src, new_en)
                     fix = 0
                     while errs and fix < CHECK_ROUNDS:
                         fix += 1
-                        new_raw, new_en = await drafter.patch(new_raw, new_en, errs, "THE CHECKER'S ERRORS")
-                        errs, warns, new_spec = check_raw(new_raw)
+                        new_src, new_en = await drafter.patch(new_src, new_en, errs, "THE CHECKER'S ERRORS")
+                        new_src, new_raw, new_en, errs, warns, new_spec = build_checked(new_src, new_en)
                 except Exception as e:                      # noqa: BLE001 - keep the spec that ran, say why
                     if type(e).__name__ == "DailyLimit":
                         raise
@@ -746,14 +995,14 @@ async def _run_setup(description_path: Path, out: Path, setup_llm, agent_llm, an
                 if errs:
                     history.append("a test-call repair broke the checker; kept the previous spec")
                     break
-                raw, en, spec, warnings = new_raw, new_en, new_spec, warns
-                _write_spec(out, raw, en, description_path)
+                src, raw, en, spec, warnings = new_src, new_raw, new_en, new_spec, warns
+                _write_spec(out, raw, en, description_path, src)
                 ids = {r["persona"]["id"] for r in failed}
                 todo = [p for p in personas if p.id in ids]
     except Exception as e:                                  # noqa: BLE001 - write what there is, then re-raise
         history.append(f"setup stopped: {type(e).__name__}: {str(e)[:300]}")
         result.update(ok=False, stopped=f"{type(e).__name__}: {str(e)[:300]}")
-        _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter)
+        _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter, src)
         raise
     result["warnings"] = warnings
 
@@ -765,32 +1014,37 @@ async def _run_setup(description_path: Path, out: Path, setup_llm, agent_llm, an
             en.update(await drafter.meanings(missing))
         except Exception as e:                       # noqa: BLE001 - the review says which lines lack English
             history.append(f"English meanings for {len(missing)} line(s) failed: {e}")
-    return _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter)
+    return _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter,
+                   src)
 
 
 def _draft_key(description: str, answers: list, model: str) -> str:
-    """Drafting steps are reused only for the same description, answers, guide and model."""
+    """Drafting steps are reused only for the same description, answers, guide (and plan format) and model."""
     import hashlib
-    blob = json.dumps([description, answers, GUIDE, model], ensure_ascii=False)
+    blob = json.dumps([description, answers, GUIDE, PLAN_GUIDE, model], ensure_ascii=False)   # the plan's format too
     return hashlib.sha1(blob.encode("utf-8")).hexdigest()[:12]
+
+
+_STEP = {"plan": "flow"}          # the web UI's progress names the second drafting step "flow"
 
 
 async def _kept(keep: Path, name: str, what: str, make) -> dict:
     f = keep / f"{name}.json"
     if f.exists():
         log(f"drafting: {what} (kept from the last run)")
-        emit("draft", step=name, status="kept")
+        emit("draft", step=_STEP.get(name, name), status="kept")
         return json.loads(f.read_text(encoding="utf-8"))
     log(f"drafting: {what} ...")
-    emit("draft", step=name, status="start")
+    emit("draft", step=_STEP.get(name, name), status="start")
     value = await make()
-    emit("draft", step=name, status="done")
+    emit("draft", step=_STEP.get(name, name), status="done")
     keep.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     return value
 
 
-OUTPUTS = ("draft.json", "spec.yaml", "en.json", "personas.json", "test_calls.jsonl", "review.md", "setup.json")
+OUTPUTS = ("draft.json", "spec.yaml", "plan.json", "en.json", "personas.json", "test_calls.jsonl", "review.md",
+           "setup.json")
 
 
 def _set_aside(out: Path) -> None:
@@ -805,16 +1059,21 @@ def _set_aside(out: Path) -> None:
         shutil.move(str(f), str(dest / f.name))
 
 
-def _write_spec(out: Path, raw: dict, en: dict, description_path: Path) -> None:
+def _write_spec(out: Path, raw: dict, en: dict, description_path: Path, src: dict | None = None) -> None:
     header = (f"# Generated by the setup tool from {description_path.name} on {datetime.now():%Y-%m-%d %H:%M}.\n"
               f"# Don't edit by hand: change the description or the answers and run setup again.")
     (out / "spec.yaml").write_text(dump_yaml(raw, en, header), encoding="utf-8")
     (out / "en.json").write_text(json.dumps(en, ensure_ascii=False, indent=1), encoding="utf-8")
+    if src is not None and src.get("plan"):
+        # the plan beside the spec: the review's checklist, and the rule callers of the judged simulation
+        (out / "plan.json").write_text(json.dumps({"plan": src["plan"], "slots": src.get("slots") or {}},
+                                                  ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter) -> dict:
-    _write_spec(out, raw, en, description_path)
-    (out / "review.md").write_text(review(raw, en, spec, warnings, answers, sims, history), encoding="utf-8")
+def _finish(out, raw, en, spec, warnings, answers, sims, history, result, description_path, t0, drafter,
+            src=None) -> dict:
+    _write_spec(out, raw, en, description_path, src)
+    (out / "review.md").write_text(review(raw, en, spec, warnings, answers, sims, history, src), encoding="utf-8")
     result.update(minutes=round((time.monotonic() - t0) / 60, 1), requests=drafter.requests,
                   test_calls=len(sims), passed=sum(1 for s in sims if s["verdict"]["success"]))
     (out / "setup.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -898,6 +1157,8 @@ def approve(folder: Path, agents_dir: Path) -> Path:
         raise SystemExit("this spec still has checker errors; it can't be approved")
     dest = agents_dir / f"{folder.name.replace('-', '_')}.yaml"
     shutil.copyfile(folder / "spec.yaml", dest)
+    if (folder / "plan.json").exists():                # m5/simulate.py writes the rule callers from it
+        shutil.copyfile(folder / "plan.json", dest.with_suffix(".plan.json"))
     res["approved"] = {"at": datetime.now().isoformat(timespec="seconds"), "as": str(dest)}
     (folder / "setup.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     return dest

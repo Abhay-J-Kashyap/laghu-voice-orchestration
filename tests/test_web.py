@@ -67,7 +67,7 @@ def test_an_agent_goes_from_description_to_approval(client):
 
     rv = client.get("/api/agents/city-library/review").json()
     assert rv["lines"] and all(ln["roman"] and ln["en"] for ln in rv["lines"])
-    assert any(s["name"] == "booked" and s["outcome"] == "success" for s in rv["states"])
+    assert any(s["name"] == "done" and s["outcome"] == "success" for s in rv["states"])   # built from the plan
     assert rv["answers"][0]["a"] == "2000 rupees" and rv["calls"] == [] and "## The flow" in rv["review_md"]
 
     r = client.post("/api/agents/city-library/approve")

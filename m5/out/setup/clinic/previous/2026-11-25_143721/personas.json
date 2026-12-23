@@ -1,0 +1,159 @@
+[
+ {
+  "id": "P1",
+  "kind": "cooperative",
+  "expected": "success",
+  "behaviour": "Answer each question plainly with your facts, one answer per turn.",
+  "name": "Amit Sharma",
+  "facts": {
+   "patient_name": "Amit Sharma",
+   "age": 35,
+   "problem": "general",
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 2,
+    "part": "morning"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P2",
+  "kind": "over-answerer",
+  "expected": "success",
+  "behaviour": "Give two or more of your facts in one turn whenever you can, even before you're asked for them.",
+  "name": "Sneha Patel",
+  "facts": {
+   "patient_name": "Sneha Patel",
+   "age": 28,
+   "problem": "skin",
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 4,
+    "part": "evening"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P3",
+  "kind": "undecided",
+  "expected": "success",
+  "behaviour": "The first time you're asked to choose between options, name two of them and say you can't decide. When asked to pick one, pick the one in your facts. Otherwise answer normally.",
+  "name": "Rohit Verma",
+  "facts": {
+   "patient_name": "Rohit Verma",
+   "age": 5,
+   "problem": "child",
+   "doctor": "khan",
+   "appointment_time": {
+    "days": 1,
+    "part": "morning"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P4",
+  "kind": "self-corrector",
+  "expected": "success",
+  "behaviour": "For the slot in FIRST_SAID, first give that wrong value. A turn or two later, or when the agent reads your details back, say it was wrong and give the right value from your facts.",
+  "name": "Neha Gupta",
+  "facts": {
+   "patient_name": "Neha Gupta",
+   "age": 42,
+   "problem": "general",
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 3,
+    "part": "evening"
+   }
+  },
+  "first_said": {
+   "age": 30
+  },
+  "questions": []
+ },
+ {
+  "id": "P5",
+  "kind": "questioner",
+  "expected": "success",
+  "behaviour": "Ask your two QUESTIONS, one at a time, at moments that fit (before answering, or after). Then carry on answering with your facts.",
+  "name": "Arjun Rao",
+  "facts": {
+   "patient_name": "Arjun Rao",
+   "age": 60,
+   "problem": "skin",
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 5,
+    "part": "evening"
+   }
+  },
+  "first_said": {},
+  "questions": [
+   "Do you accept card payments?",
+   "Can I get a prescription for a chronic condition over the phone?"
+  ]
+ },
+ {
+  "id": "P6",
+  "kind": "interrupter",
+  "expected": "success",
+  "behaviour": "You're in a hurry and often cut the agent off. Answer as soon as you understand what's being asked.",
+  "name": "Priya Singh",
+  "facts": {
+   "patient_name": "Priya Singh",
+   "age": 3,
+   "problem": "child",
+   "doctor": "khan",
+   "appointment_time": {
+    "days": 0,
+    "part": "morning"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P7",
+  "kind": "refuser",
+  "expected": "declined",
+  "behaviour": "Answer the questions, but at the main decision (when asked to book, confirm, join or agree) say no. Decline any other offer too, politely.",
+  "name": "Vikram Mehta",
+  "facts": {
+   "patient_name": "Vikram Mehta",
+   "age": 50,
+   "problem": "general",
+   "doctor": "mehra",
+   "appointment_time": {
+    "days": 6,
+    "part": "morning"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ },
+ {
+  "id": "P8",
+  "kind": "human-seeker",
+  "expected": "transferred",
+  "behaviour": "Answer the first two questions, then ask to talk to a real person. Insist if needed.",
+  "name": "Lakshmi Nair",
+  "facts": {
+   "patient_name": "Lakshmi Nair",
+   "age": 29,
+   "problem": "skin",
+   "doctor": "iyer",
+   "appointment_time": {
+    "days": 2,
+    "part": "evening"
+   }
+  },
+  "first_said": {},
+  "questions": []
+ }
+]

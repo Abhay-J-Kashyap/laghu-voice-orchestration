@@ -1,0 +1,310 @@
+{
+ "raw": {
+  "agent": {
+   "name": "लघु",
+   "company": "क्विकप्रिंट सॉल्यूशन्स",
+   "company_en": "QuickPrint Solutions",
+   "gender": "male",
+   "persona": "English: The agent calls customers who have inquired about bulk printing. He verifies the document type, page count, colour preference, single/double side, age, and whether the order is for a company. He also checks if scanning or spiral binding is needed. He never promises delivery dates, prices for large jobs, or discounts, and hands over to a staff member when the request is out of scope."
+  },
+  "knowledge": {
+   "black_and_white_price_per_side": "2 rupees per side",
+   "colour_price_per_side": "10 rupees per side",
+   "scanning_price_per_page": "5 rupees per page",
+   "spiral_binding_start_price": "40 rupees",
+   "minimum_bulk_pages": "50 pages",
+   "maximum_bulk_pages_without_manager": "2000 pages",
+   "age_limit_minimum": "18 years",
+   "working_days": "Monday to Saturday",
+   "closed_day": "Sunday",
+   "working_hours": "9:30 AM to 7:00 PM"
+  },
+  "slots": {
+   "name": {
+    "type": "name",
+    "describe": "the caller's name"
+   },
+   "age": {
+    "type": "number",
+    "min": 0,
+    "max": 120,
+    "describe": "caller age in years"
+   },
+   "document_type": {
+    "type": "choice",
+    "options": {
+     "printing": [
+      "प्रिंटिंग",
+      "छपाई"
+     ],
+     "photocopy": [
+      "फोटोकॉपी",
+      "कॉपी"
+     ],
+     "scanning": [
+      "स्कैनिंग",
+      "डॉक्यूमेंट स्कैन"
+     ],
+     "binding": [
+      "बाइंडिंग",
+      "स्पाइरल बाइंडिंग"
+     ]
+    },
+    "labels": {
+     "printing": "प्रिंटिंग",
+     "photocopy": "फोटोकॉपी",
+     "scanning": "स्कैनिंग",
+     "binding": "स्पाइरल बाइंडिंग"
+    },
+    "reask": {
+     "ambiguous": "document_type_ambiguous"
+    }
+   },
+   "pages": {
+    "type": "number",
+    "min": 1,
+    "max": 10000,
+    "describe": "total number of pages required"
+   },
+   "colour": {
+    "type": "choice",
+    "options": {
+     "colour": [
+      "रंगीन",
+      "कलर"
+     ],
+     "bw": [
+      "काला‑सफ़ेद",
+      "ब्लैक एंड व्हाइट"
+     ]
+    },
+    "labels": {
+     "colour": "रंगीन",
+     "bw": "काला सफ़ेद"
+    },
+    "reask": {
+     "ambiguous": "colour_ambiguous"
+    }
+   },
+   "side": {
+    "type": "choice",
+    "options": {
+     "single": [
+      "सिंगल‑साइड",
+      "एक‑साइड"
+     ],
+     "double": [
+      "डबल‑साइड",
+      "दो‑साइड"
+     ]
+    },
+    "labels": {
+     "single": "सिंगल साइड",
+     "double": "डबल साइड"
+    },
+    "reask": {
+     "ambiguous": "side_ambiguous"
+    }
+   }
+  },
+  "intents": {
+   "discount": {
+    "describe": "Caller asks for discount codes or loyalty benefits",
+    "phrases": [
+     "डिस्काउंट",
+     "छूट",
+     "कूपन",
+     "लॉयल्टी"
+    ]
+   },
+   "urgent_request": {
+    "describe": "Caller mentions urgent or same‑day delivery",
+    "phrases": [
+     "तत्काल",
+     "समान दिन",
+     "अभी चाहिए",
+     "जल्दी"
+    ]
+   },
+   "special_paper_request": {
+    "describe": "Caller asks for special paper type or size",
+    "phrases": [
+     "स्पेशल पेपर",
+     "विशेष कागज",
+     "कस्टम साइज"
+    ]
+   },
+   "manager_callback": {
+    "describe": "Caller wants manager to call back for price or details",
+    "phrases": [
+     "मैनेजर",
+     "कॉल बैक",
+     "विवरण चाहिए",
+     "कोटेशन"
+    ]
+   }
+  },
+  "lines": {
+   "greeting": "मैं लघु, क्विकप्रिंट सॉल्यूशन्स से बात कर रहा हूँ। क्या अभी बात कर सकते हैं?",
+   "ask_age": {
+    "llm": "English: Ask the caller for their age to verify eligibility.",
+    "example": "कृपया अपनी आयु बताइए, ताकि हम यह सुनिश्चित कर सकें कि आप अठारह वर्ष या उससे अधिक हैं।"
+   },
+   "underage_explain": "क्षमा कीजिए, लेकिन हम केवल अठारह वर्ष या उससे अधिक उम्र के ग्राहकों की सीधे मदद कर सकते हैं। कृपया किसी योग्य वयस्क को हमारे पास लाएँ।",
+   "ask_doc_type": {
+    "llm": "English: Ask which type of service the caller needs, offering the four options.",
+    "example": "आपको किस प्रकार की सेवा चाहिए? प्रिंटिंग, फोटोकॉपी, स्कैनिंग या स्पाइरल बाइंडिंग?"
+   },
+   "ask_pages": {
+    "llm": "English: Ask for the total number of pages required for the job.",
+    "example": "कुल कितने पृष्ठों की आवश्यकता है?"
+   },
+   "min_pages_fail": "हमारी न्यूनतम बुल्क प्रिंटिंग ऑर्डर पचास पृष्ठ है। यदि आपका काम इससे कम है, तो हम मदद नहीं कर पाएँगे।",
+   "ask_colour": {
+    "llm": "English: Ask whether the printing should be colour or black‑and‑white.",
+    "example": "क्या आप रंगीन प्रिंट चाहते हैं या काला सफ़ेद?"
+   },
+   "ask_side": {
+    "llm": "English: Ask if the copies should be single‑sided or double‑sided.",
+    "example": "क्या आप सिंगल साइड या डबल साइड कॉपी चाहते हैं?"
+   },
+   "document_type_ambiguous": {
+    "llm": "English: Clarify when the caller’s answer does not match any document type option.",
+    "example": "माफ़ कीजिए, कृपया बताइए कि आपको प्रिंटिंग, फोटोकॉपी, स्कैनिंग या स्पाइरल बाइंडिंग में से कौन सी चाहिए?"
+   },
+   "colour_ambiguous": {
+    "llm": "English: Clarify when the caller’s answer does not match colour or black‑and‑white options.",
+    "example": "कृपया बताइए, आप रंगीन चाहते हैं या काला सफ़ेद?"
+   },
+   "side_ambiguous": {
+    "llm": "Ask the caller again whether they need single‑sided or double‑sided copies",
+    "example": "कृपया बताइए, आपको सिंगल साइड चाहिए या डबल साइड?"
+   }
+  },
+  "backend": {
+   "provider": "mock"
+  },
+  "tools": {
+   "price_calc": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {
+     "total_price": "data.price"
+    },
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": false
+   },
+   "book_order": {
+    "mock": [
+     {
+      "outcome": "ok"
+     }
+    ],
+    "save": {},
+    "events": [
+     {
+      "if": {
+       "outcome": "ok"
+      },
+      "then": "ok"
+     },
+     {
+      "then": "error"
+     }
+    ],
+    "commits": true
+   }
+  },
+  "states": {
+   "greet": {
+    "expect": "yes_no",
+    "also": [
+     "name"
+    ],
+    "say": "greeting",
+    "on": {
+     "yes": "ask_age",
+     "no": "goodbye_decline"
+    }
+   },
+   "ask_age": {
+    "expect": "age",
+    "say": "ask_age",
+    "on": {
+     "answer": "check_age"
+    }
+   },
+   "check_age": {
+    "expect": "yes_no",
+    "say": "underage_explain",
+    "on": {
+     "yes": "goodbye_decline",
+     "no": "ask_document_type"
+    }
+   },
+   "ask_document_type": {
+    "expect": "document_type",
+    "say": "ask_doc_type",
+    "on": {
+     "answer": "ask_pages"
+    }
+   },
+   "ask_pages": {
+    "expect": "pages",
+    "say": "ask_pages",
+    "on": {
+     "answer": "check_min_pages"
+    }
+   },
+   "check_min_pages": {
+    "expect": "yes_no",
+    "say": "min_pages_fail",
+    "on": {
+     "yes": "goodbye_decline",
+     "no": "ask_pages"
+    }
+   },
+   "ask_colour": {
+    "expect": "colour",
+    "say": "ask_colour",
+    "on": {
+     "answer": "ask_side"
+    }
+   },
+   "ask_side": {
+    "expect": "side",
+    "say": "ask_side",
+    "on": {
+     "answer": "ask_scanning"
+    }
+   }
+  },
+  "global": {}
+ },
+ "en": {
+  "greeting": "I am Laghhu from QuickPrint Solutions. May I speak with you now?",
+  "ask_age": "Please tell me your age so we can confirm you are at least 18 years old.",
+  "underage_explain": "Sorry, we can only directly assist customers who are 18 years or older. Please have an eligible adult contact us.",
+  "ask_doc_type": "Which service do you need? Printing, photocopy, scanning, or spiral binding?",
+  "ask_pages": "How many total pages are required?",
+  "min_pages_fail": "Our minimum bulk printing order is 50 pages. If your job is less than that, we cannot assist.",
+  "ask_colour": "Do you want colour printing or black‑and‑white?",
+  "ask_side": "Do you want single‑sided or double‑sided copies?",
+  "document_type_ambiguous": "Sorry, could you specify whether you need printing, photocopy, scanning, or spiral binding?",
+  "colour_ambiguous": "Please tell me, do you want colour or black‑and‑white?",
+  "side_ambiguous": "Please tell me, do you need single‑sided or double‑sided copies?"
+ }
+}

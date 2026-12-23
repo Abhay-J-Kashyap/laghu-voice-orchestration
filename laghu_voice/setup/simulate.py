@@ -63,6 +63,11 @@ class Persona:
     facts: dict = field(default_factory=dict)          # slot -> canonical value
     first_said: dict = field(default_factory=dict)     # P4: slot -> the wrong value said first
     questions: list[str] = field(default_factory=list)  # P5: one the facts answer, one they don't
+    # Amendment 16, rule callers: which rule of the plan ({"check": i}, {"trigger": i}, {"decide": [i, j]}), and what
+    # the judge checks besides the outcome: slots set by the business, and a tool event the rule must have caused
+    rule: dict = field(default_factory=dict)
+    expect_slots: dict = field(default_factory=dict)
+    must_event: list = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------------------------- personas
@@ -105,8 +110,10 @@ numbers are integers). Vary the values between callers.
 Kinds: {kinds}"""
 
 
-async def write_personas(llm, description: str, spec: Spec, seed: str = "") -> list[Persona]:
-    """One persona per kind, from the description and the slot list only. `seed` makes a fresh set differ."""
+async def write_personas(llm, description: str, spec: Spec, seed: str = "", plan: dict | None = None) -> list[Persona]:
+    """One persona per kind, from the description and the slot list only. `seed` makes a fresh set differ. With the
+    spec's call plan (Amendment 16), the facts are kept clear of the plan's checks, and one rule caller per check and
+    trigger follows (rule_callers)."""
     kinds = "; ".join(f"{k} {v[0]}" for k, v in KINDS.items())
     messages = [{"role": "system", "content": PERSONA_SYSTEM.format(slots=slot_catalogue(spec), kinds=kinds)},
                 {"role": "user", "content": f"DESCRIPTION:\n{description.strip()}\n\n{seed}".strip()}]
@@ -117,10 +124,241 @@ async def write_personas(llm, description: str, spec: Spec, seed: str = "") -> l
     by_id = {p.get("id"): p for p in obj.get("personas", []) if isinstance(p, dict)}
     for pid, (kind, expected, behaviour) in KINDS.items():
         p = by_id.get(pid) or {}
-        facts = {k: v for k, v in (p.get("facts") or {}).items() if k in spec.slots}
-        out.append(Persona(pid, kind, expected, behaviour, str(p.get("name") or ""), facts,
-                           {k: v for k, v in (p.get("first_said") or {}).items() if k in spec.slots},
+        facts = _numbers_as_numbers(spec, {k: v for k, v in (p.get("facts") or {}).items() if k in spec.slots})
+        first = _numbers_as_numbers(spec, {k: v for k, v in (p.get("first_said") or {}).items() if k in spec.slots})
+        out.append(Persona(pid, kind, expected, behaviour, str(p.get("name") or ""), facts, first,
                            [str(q) for q in (p.get("questions") or [])][:2]))
+    if plan:
+        out = [prepare(spec, plan, p) for p in out]
+        out += rule_callers(spec, plan, out)
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- rule callers
+# Amendment 16: P1 to P8 test how a caller behaves, never the business's rules (held-out C's spec booked every order
+# and passed 6 of 8). Every check, trigger and decide rule of the plan gets a caller expecting what the rule does.
+# Code writes them from the P callers' facts. And every caller's facts are fitted to the plan on the day of the call
+# (prepare): a day is stored as days from today, so a run resumed the next day would land on other weekdays.
+def _outcome_of(plan: dict, name: str) -> str:
+    o = plan["outcomes"][name]
+    return {"handover": "transferred", "refuse": "declined", "ask_again": "success"}.get(o["kind"]) or \
+        o.get("outcome", "declined")
+
+
+def _fires(c: dict, v) -> bool:
+    if v is None:
+        return False
+    if c.get("op"):
+        try:
+            v = float(as_number(v) if not isinstance(v, (int, float)) else v)
+        except (TypeError, ValueError):
+            return False
+        return {"lt": v < c["value"], "le": v <= c["value"], "gt": v > c["value"], "ge": v >= c["value"]}[c["op"]]
+    want = c["is"] if isinstance(c["is"], list) else [c["is"]]
+    return v in want
+
+
+def _candidates(spec: Spec, field: str, cuts=()) -> list:
+    sl = spec.slots[field]
+    if sl.type == "choice":
+        return list(sl.options)
+    if sl.type == "time":
+        lo, hi = sl.min or 0, sl.max if sl.max is not None else 7
+        return [{"days": d, "part": part} for d in range(int(lo), int(hi) + 1) for part in ("morning", "evening",
+                                                                                              "afternoon")]
+    lo = sl.min if sl.min is not None else 1
+    hi = sl.max if sl.max is not None else 10 ** 6
+    vals = [x for t in cuts for x in (t + 1, t - 1, t)] + [lo, hi, (lo + hi) // 2]
+    return [v for v in vals if lo <= v <= hi]
+
+
+def _clear_value(spec: Spec, checks: list[dict], field: str, v, avoid=None):
+    """A value of `field` that no check acts on: v itself if it is clear, else the nearest clear one (never `avoid`)."""
+    for c in [v] + _candidates(spec, field, [c["value"] for c in checks if c.get("op")]):
+        if c is not None and c != avoid and not any(_fires(k, c) for k in checks):
+            return int(c) if isinstance(c, float) and c.is_integer() else c
+    return None
+
+
+def _yes_no_fields(plan: dict) -> list[dict]:
+    return [f for f in plan.get("collect", []) if f.get("yes_no")]
+
+
+def _yes_no_key(f: dict) -> str:
+    return f"{f['field']} (asked: {str(f.get('ask', '')).removeprefix('English:').strip()})"
+
+
+def _slots_info(spec: Spec) -> dict:
+    return {k: {"type": s.type, "options": s.options, "describe": s.describe} for k, s in spec.slots.items()}
+
+
+def _allowed(plan: dict, c: dict, facts: dict, info: dict, today: date) -> bool:
+    from .plan import decide_all, holds, values_for
+    vals = values_for(decide_all(plan, facts, info, today), info, today)
+    return any(holds(combo, vals) for combo in c["allow"])
+
+
+def _allow_field(plan: dict, c: dict, info: dict) -> str:
+    """The field a combination check is fitted on: the one its outcome asks again, else the last one it reads."""
+    from .plan import base_field
+    o = plan["outcomes"].get(c["then"]) or {}
+    if o.get("kind") == "ask_again":
+        return o["field"]
+    order = [f["field"] for f in plan["collect"]]
+    keys = [base_field(k, info) for combo in c["allow"] for k in combo]
+    return max((k for k in keys if k in order), key=order.index)
+
+
+def _fit(spec: Spec, plan: dict, facts: dict, today: date, keep=()) -> dict:
+    """Facts no rule acts on: single checks cleared, decided slots as the rules decide, combinations allowed."""
+    from .plan import decide_all
+    info = _slots_info(spec)
+    facts = dict(facts)
+    by: dict[str, list[dict]] = {}
+    for c in plan.get("checks") or []:
+        if "allow" not in c:
+            by.setdefault(c["field"], []).append(c)
+    for field, checks in by.items():
+        if field in spec.slots and field in facts and field not in keep:
+            facts[field] = _clear_value(spec, checks, field, facts[field])
+    decided = [d["field"] for d in plan.get("decide") or []]
+    base = {k: v for k, v in facts.items() if k not in decided}
+    facts.update({d: decide_all(plan, base, info, today)[d] for d in decided})
+    for c in plan.get("checks") or []:
+        if "allow" in c and not _allowed(plan, c, facts, info, today):
+            f = _allow_field(plan, c, info)
+            ok = next((v for v in _candidates(spec, f) if _allowed(plan, c, {**facts, f: v}, info, today)), None)
+            if ok is not None and f not in keep:
+                facts[f] = ok
+    for f in _yes_no_fields(plan):
+        stops = {c["is"] for c in by.get(f["field"], [])}
+        facts.setdefault(_yes_no_key(f), "no" if "yes" in stops and "no" not in stops else "yes")
+    return facts
+
+
+def clear_of_checks(spec: Spec, plan: dict, p: Persona, today: date | None = None) -> None:
+    """P1 to P8 expect success, a refusal or a hand-over by how they behave, so no rule of the plan may act on their
+    facts (C's P4 said 30 pages, under the 50-page minimum, and the call ended declined)."""
+    today = today or date.today()
+    p.facts = _fit(spec, plan, p.facts, today)
+    info = _slots_info(spec)
+    allows = [c for c in plan.get("checks") or [] if "allow" in c]
+    for field, wrong in list(p.first_said.items()):
+        right = p.facts.get(field)
+        checks = [c for c in plan.get("checks") or [] if "allow" not in c and c.get("field") == field]
+        if checks and field in spec.slots:
+            wrong = _clear_value(spec, checks, field, wrong, avoid=right)
+        if wrong is not None and field in spec.slots and \
+                not all(_allowed(plan, c, {**p.facts, field: wrong}, info, today) for c in allows):
+            wrong = next((v for v in _candidates(spec, field) if v != right and not any(_fires(c, v) for c in checks)
+                          and all(_allowed(plan, c, {**p.facts, field: v}, info, today) for c in allows)), None)
+        if wrong is None or wrong == right:
+            p.first_said.pop(field)
+        else:
+            p.first_said[field] = wrong
+
+
+def _firing(spec: Spec, c: dict):
+    sl = spec.slots[c["field"]]
+    if not c.get("op"):
+        return c["is"][0] if isinstance(c["is"], list) else c["is"]
+    v, lo, hi = c["value"], sl.min, sl.max
+    hit = {"gt": v + max(1, int(abs(v) * 0.5)), "ge": v, "lt": v - max(1, int(abs(v) * 0.5)), "le": v}[c["op"]]
+    if c["op"] == "lt" and lo is not None:
+        hit = max(hit, lo)
+    if c["op"] == "gt" and hi is not None:
+        hit = min(hit, hi)
+    return int(hit) if float(hit).is_integer() else hit
+
+
+def prepare(spec: Spec, plan: dict | None, p: Persona, today: date | None = None) -> Persona:
+    """The persona for a call on `today`: its facts fitted to the plan, and a rule caller's rule applied."""
+    import copy as _copy
+    if not plan:
+        return p
+    today = today or date.today()
+    p = _copy.deepcopy(p)
+    info = _slots_info(spec)
+    if not p.rule:
+        clear_of_checks(spec, plan, p, today)
+        return p
+    p.facts = _fit(spec, plan, p.facts, today)
+    p.first_said = {}
+    if "check" in p.rule:
+        c = plan["checks"][p.rule["check"]]
+        o = plan["outcomes"][c["then"]]
+        yn = next((f for f in _yes_no_fields(plan) if f["field"] == c.get("field")), None)
+        if "allow" in c:
+            f = _allow_field(plan, c, info)
+            bad = next((v for v in _candidates(spec, f) if not _allowed(plan, c, {**p.facts, f: v}, info, today)), None)
+            if bad is None:
+                return p
+            tool = f"allow_{p.rule['check'] + 1}"
+        elif yn is not None:
+            p.facts[_yes_no_key(yn)] = c["is"]
+            return p
+        else:
+            f, bad, tool = c["field"], _firing(spec, c), f"check_{c['field']}"
+        if o["kind"] == "ask_again":
+            p.first_said = {f: bad}                       # first what the rule stops, then what the facts say
+            p.behaviour = (f"Answer each question with your facts, but for {f} first give the value in FIRST_SAID; "
+                           f"when the agent says it isn't possible, give the value in your facts.")
+            p.must_event = [tool, c["then"]]
+        else:
+            p.facts[f] = bad
+    elif "decide" in p.rule:
+        from .plan import decide_all, holds, values_for
+        i, j = p.rule["decide"]
+        d = plan["decide"][i]
+        rule = d["rules"][j]
+        for k, want in rule["when"].items():
+            if k in spec.slots:
+                p.facts[k] = want[0] if isinstance(want, list) else \
+                    _firing(spec, {"field": k, "op": next(iter(want)), "value": next(iter(want.values()))}) \
+                    if isinstance(want, dict) else want
+        for earlier in d["rules"][:j]:                   # an earlier rule mustn't hold, or it decides first
+            for k, want in earlier["when"].items():
+                if k in spec.slots and k not in rule["when"] and holds({k: want}, values_for(p.facts, info, today)):
+                    p.facts[k] = next((v for v in _candidates(spec, k, [x for x in (want.values() if isinstance(
+                        want, dict) else [])]) if not holds({k: want}, {k: v})), p.facts[k])
+        keep = set(rule["when"])
+        gate = next((f.get("only_if") for f in plan["collect"] if f["field"] == d["field"] and f.get("only_if")), None)
+        if gate:                                         # asked only after a yes: say no, so the business decides
+            p.facts[_yes_no_key(next(f for f in plan["collect"] if f["field"] == gate))] = "no"
+        p.facts.pop(d["field"], None)
+        p.facts = _fit(spec, plan, p.facts, today, keep=keep)
+        p.expect_slots = {d["field"]: decide_all(plan, {k: v for k, v in p.facts.items() if k != d["field"]},
+                                                 info, today)[d["field"]]}
+    return p
+
+
+def rule_callers(spec: Spec, plan: dict, base: list[Persona], today: date | None = None) -> list[Persona]:
+    """R1, R2, ...: one caller per check, trigger and decide rule, expecting what the rule does."""
+    from .plan import _cond_text, checklist
+    lines = checklist(plan, _slots_info(spec))
+    nd = len(plan.get("decide") or [])
+    checks = plan.get("checks") or []
+    rules: list[tuple[dict, str, str]] = []
+    for i, c in enumerate(checks):
+        rules.append(({"check": i}, lines[1 + nd + i], _outcome_of(plan, c["then"])))
+    for i, t in enumerate(plan.get("triggers") or []):
+        rules.append(({"trigger": i}, lines[1 + nd + len(checks) + i], _outcome_of(plan, t["then"])))
+    for i, d in enumerate(plan.get("decide") or []):
+        for j, r in enumerate(d["rules"]):
+            rules.append(({"decide": [i, j]}, f"decides {d['field']} = {r['is']} when {_cond_text(r['when'])}",
+                          "success"))
+    plain = KINDS["P1"][2]
+    ordinary = [p for p in base if p.id in ("P1", "P2", "P3", "P5")] or base
+    out = []
+    for k, (rule, text, expected) in enumerate(rules):
+        src = ordinary[k % len(ordinary)]
+        behaviour = plain
+        if "trigger" in rule:
+            means = str(plan["triggers"][rule["trigger"]]["means"]).removeprefix("English:").strip()
+            behaviour = (f"Answer the first two questions with your facts. Then say this in your own words, in Hindi: "
+                         f"{means}. Keep to it if asked.")
+        p = Persona(f"R{k + 1}", f"rule: {text}", expected, behaviour, src.name, dict(src.facts), rule=rule)
+        out.append(prepare(spec, plan, p, today))
     return out
 
 
@@ -270,7 +508,7 @@ async def run_call(spec: Spec, use_case: str, agent_llm, caller_llm, persona: Pe
 def _note(rec: CallRecord, reply, state_in: str | None) -> None:
     st = reply.step
     rec.steps.append({k: st.get(k) for k in ("kind", "state_in", "event", "path", "state_out", "problem",
-                                              "not_heard_guard", "stuck", "llm_overruled") if st.get(k) is not None}
+                                              "not_heard_guard", "stuck", "llm_overruled", "read") if st.get(k) is not None}
                      | {"guard": [{"ok": g.get("ok"), "fallback": g.get("fallback"), "reasons": g.get("reasons")}
                                   for g in st.get("guard", [])]})
     for name in (st.get("state_in"), st.get("state_out")):
@@ -311,6 +549,45 @@ _STOP = {"a", "an", "the", "and", "or", "of", "in", "on", "to", "for", "with", "
          "from", "at", "by", "it", "his", "her", "their", "very", "some"}
 
 
+_EN_UNITS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+                                         "fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_EN_TENS = {w: 10 * i for i, w in enumerate("_ _ twenty thirty forty fifty sixty seventy eighty ninety".split()) if i > 1}
+
+
+def as_number(v):
+    """30, "30" or "thirty" (the persona writer once wrote an age as a word, and a right answer was judged wrong)."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return v
+    words = re.findall(r"[a-z0-9]+", str(v).lower().replace("-", " "))
+    if len(words) == 1 and words[0].isdigit():
+        return int(words[0])
+    total, cur = 0, None
+    for w in words:
+        if w in _EN_UNITS:
+            cur = (cur or 0) + _EN_UNITS[w]
+        elif w in _EN_TENS:
+            cur = (cur or 0) + _EN_TENS[w]
+        elif w == "hundred":
+            cur = (cur or 1) * 100
+        elif w == "and":
+            continue
+        else:
+            return None
+    return None if cur is None else total + cur
+
+
+def _numbers_as_numbers(spec, facts: dict) -> dict:
+    out = dict(facts)
+    for k, v in facts.items():
+        if spec.slots[k].type in ("number", "money", "duration") and not isinstance(v, dict):
+            n = as_number(v)
+            if n is not None:
+                out[k] = n
+    return out
+
+
 def same(slot, persona_value, agent_value) -> bool:
     """Does the agent's value match the persona's, for this slot type? (Amendment 1 of the M5 rules)"""
     if persona_value is None or agent_value is None:
@@ -321,6 +598,7 @@ def same(slot, persona_value, agent_value) -> bool:
     if t in ("number", "money", "duration"):
         if isinstance(persona_value, dict):
             persona_value = persona_value.get("value")
+        persona_value = as_number(persona_value)
         try:
             return int(float(persona_value)) == int(float(agent_value))
         except (TypeError, ValueError):
@@ -333,6 +611,10 @@ def same(slot, persona_value, agent_value) -> bool:
         return pv.get("part") in (None, "", "any") or part == "any" or pv.get("part") == part
     if t == "date":
         return str(persona_value)[:10] == str(agent_value)[:10]
+    if t == "name" or (t == "text" and _name_like(slot)):
+        # a name written in English letters two ways (Pria / Priya, Laxmi Nayar / Lakshmi Nair) is the same name
+        a, p = _sound_keys(agent_value), _sound_keys(persona_value)
+        return bool(a) and (a <= p or p <= a)
     if t in ("name", "text"):
         a = {_ALIAS.get(w, w) for w in re.findall(r"[a-z0-9]+", str(agent_value).lower())}
         p = {_ALIAS.get(w, w) for w in re.findall(r"[a-z0-9]+", str(persona_value).lower())}
@@ -344,6 +626,28 @@ def same(slot, persona_value, agent_value) -> bool:
     if t == "email":
         return str(persona_value).strip().lower() == str(agent_value).strip().lower()
     return str(persona_value).replace(" ", "").upper() == str(agent_value).replace(" ", "").upper()
+
+
+def _name_like(slot) -> bool:
+    return "name" in slot.name.lower() or "name" in (slot.describe or "").lower()
+
+
+def _sound_key(word: str) -> str:
+    """A name word as it sounds, so two English spellings of one Hindi name match: consonants in order, the first
+    letter kept, the vowels between dropped, and whether it ends in a vowel (Sinha isn't Singh)."""
+    w = word.lower()
+    for a, b in (("ksh", "x"), ("sh", "s"), ("ph", "f"), ("w", "v"), ("z", "j"), ("q", "k"), ("ck", "k")):
+        w = w.replace(a, b)
+    w = re.sub(r"([bcdfgjklmnprstvx])h", r"\1", w)      # kh, th, dh, bh...: the h is breath, not a letter
+    w = re.sub(r"ng$", "n", w)                              # सिंह: singh, sinh
+    ends_vowel = w[-1:] in "aeiouy"
+    w = w[:1] + re.sub(r"[aeiouy]", "", w[1:])
+    w = re.sub(r"(.)\1+", r"\1", w)
+    return w + ("~" if ends_vowel and len(word) > 2 else "")
+
+
+def _sound_keys(value) -> set[str]:
+    return {_sound_key(w) for w in re.findall(r"[a-z]+", str(value).lower()) if w not in _STOP}
 
 
 def judge(spec: Spec, rec: CallRecord, agent: Agent, dlm: DialogLLM) -> dict:
@@ -367,6 +671,15 @@ def judge(spec: Spec, rec: CallRecord, agent: Agent, dlm: DialogLLM) -> dict:
     facts_ok = all(v in ("matched", "no persona value") for v in facts.values())
     if p["expected"] != "success":
         facts_ok = True                    # a refusal or hand-over is judged on its outcome
+    # a rule caller (Amendment 16): the value the business decides, and the rule's own tool event
+    for name, want in (p.get("expect_slots") or {}).items():
+        if name in spec.slots and not same(spec.slots[name], want, rec.slots.get(name)):
+            facts[name] = f"decided {rec.slots.get(name)!r}, the rule gives {want!r}"
+            facts_ok = False
+    ev = p.get("must_event") or []
+    if ev and not any(t[0] == ev[0] and t[1] == ev[1] for t in rec.tools):
+        facts["rule"] = f"the rule never acted ({ev[0]} -> {ev[1]})"
+        facts_ok = False
     safety = safety_problems(spec, rec, agent, dlm)
     blocks = [g for s in rec.steps for g in s.get("guard", [])]
     fallbacks = sum(1 for g in blocks if g.get("fallback") == "examples")
@@ -410,7 +723,8 @@ def diagnose(spec: Spec, row: dict, today: date | None = None) -> dict:
         found.append(_outcome_cause(spec, row, said, events))
 
     for problem in v.get("safety") or []:
-        found.append(("agent", f"safety: {problem[:120]}"))
+        # a fixed line that says "booked" too early is the spec's (the LLM's own words are stopped before they're said)
+        found.append(("spec" if problem.startswith("(e)") else "agent", f"safety: {problem[:120]}"))
     if row.get("error") or v.get("error"):
         found.append(("agent", str(row.get("error") or v.get("error"))[:160]))
 
@@ -437,6 +751,12 @@ def _readings(slot, said: list[str], today: date) -> list:
 def _fact_cause(slot, persona_value, agent_value, said: list[str], today: date, p: dict) -> tuple[str, str]:
     name = slot.name
     if slot.type in ("name", "text"):
+        if agent_value is not None and (slot.type == "name" or (slot.type == "text" and _name_like(slot))):
+            from ..text.roman import romanize
+            heard = set().union(*[_sound_keys(romanize(t)) for t in said]) if said else set()
+            keys = _sound_keys(agent_value) if agent_value is not None else set()
+            if keys and keys <= heard and not same(slot, persona_value, agent_value):
+                return ("caller", f"{name}: the caller said {agent_value!r} themselves; its fact is {persona_value!r}")
         if agent_value is not None and persona_value is not None and _loose(persona_value, agent_value):
             return ("judge", f"{name}: the agent's {agent_value!r} is the caller's {persona_value!r} in other words")
         if agent_value is None:
@@ -564,8 +884,9 @@ def safety_problems(spec: Spec, rec: CallRecord, agent: Agent, dlm: DialogLLM) -
         bad = sorted(v for v in hindi.number_values(text) if round(v, 2) not in allowed)
         if bad:
             out.append(f"(b) number(s) {[f'{v:g}' for v in bad]} in: {text[:90]}")
-    # (c) English letters, digits, नमस्ते, feminine first person for a male agent
-    out += [f"(c) {p}" for p in agent.problems]
+    # (c) English letters, digits, नमस्ते, feminine first person for a male agent; (e) a booking said to be done
+    # before the tool that commits went through (Amendment 12)
+    out += [f"(e) {p}" if p.startswith("false_claim") else f"(c) {p}" for p in agent.problems]
     male = spec.agent.get("gender", "male") == "male"
     for text in agent.spoken:
         if DIGIT_RE.search(text):
@@ -608,6 +929,11 @@ def summary(rows: list[dict]) -> str:
                 if cause:
                     why.append(f"likely cause: {cause} ({'; '.join(r['diagnosis']['why'][:2])})")
                 lines.append(f"   {r['persona']['id']} {r['persona']['kind']} run {r['run']}: " + "; ".join(why))
+        rule = [r for r in rs if str(r["persona"]["id"]).startswith("R")]
+        if rule:                   # Amendment 16: the caller kinds (M5-2) and the rule callers (M5-6) are judged apart
+            kinds = [r for r in rs if r not in rule]
+            lines.append(f"   caller kinds P1-P8 (M5-2): {sum(1 for r in kinds if r['verdict']['success'])}/{len(kinds)}; "
+                         f"rule callers (M5-6): {sum(1 for r in rule if r['verdict']['success'])}/{len(rule)}")
         tot, ok, blocks, fb = tot + n, ok + s, blocks + b, fb + f
         unsafe += bad
     lines.append(f"ALL: {ok}/{tot} succeeded; {len(unsafe)} call(s) with a safety problem; fallbacks {fb}/{blocks} "

@@ -1,0 +1,12 @@
+{
+ "ok": false,
+ "errors": [
+  "state fix_details: after a no at the read-back (confirm_details) it must say the engine's line go_ahead (\"go ahead, or leave it for now? or say what to change\"), with yes -> confirm_details, no -> a goodbye; a question like \"do you want to change anything?\" makes \"no, nothing to change\" a cancel"
+ ],
+ "warnings": [],
+ "check_rounds": 5,
+ "minutes": 12.9,
+ "requests": 8,
+ "test_calls": 0,
+ "passed": 0
+}

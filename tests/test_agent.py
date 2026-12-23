@@ -698,3 +698,58 @@ def test_digits_in_any_script_are_refused():
     assert check_answer("मासिक ₹१,५०० है।", {1500.0}).reasons == ["digits"]
     assert check_answer("मासिक 1500 है।", {1500.0}).reasons == ["digits"]
     assert check_answer("मासिक एक हज़ार पाँच सौ रुपये है।", {1500.0}).ok
+
+
+# ---------------------------------------------------------------------- Amendment 12: no "booked" before the booking
+def test_claims_done_finds_finished_bookings_only():
+    from laghu_voice.dialog.guard import claims_done
+    claims = ["आपका सत्र कल शाम के लिए बुक किया गया है। क्या यह सही है?",       # the MBA runs' read-backs
+              "आपकी अपॉइंटमेंट डॉक्टर इयर के साथ बुक हो गई है।", "आपकी बुकिंग सफल रही।",
+              "मैंने आपकी अपॉइंटमेंट बुक कर दी है", "आपका स्लॉट बुक है, चिंता मत कीजिए",
+              "आपका कॉल बैक कल शाम पर तय हो गया है।", "आपका कॉल बैक कल शाम पर निर्धारित किया गया है।",
+              "आपकी कॉल बैक अनुरोध दर्ज कर ली गई है।", "आपका सत्र बुक हो गया है ना?"]
+    fine = ["क्या मैं इसे बुक कर दूँ?", "क्या आप अभी बुक करना चाहेंगे?", "अभी आपकी बुकिंग नहीं हुई है।",
+            "क्या आपकी बुकिंग हो गई है?", "धन्यवाद, मैंने आपका नंबर नोट कर लिया है।", "ठीक है, समझ गया।",
+            "कक्षा का समय तय है, सुबह छह बजे।", "बुकिंग के बाद आपको एसएमएस मिलेगा।",
+            "मैं आपकी अपॉइंटमेंट बुक कर रहा हूँ।", "आपका सत्र कल शाम बुक किया जाएगा, क्या यह सही है?",
+            "बुक करने से पहले एक बार पुष्टि कर लूँ?"]
+    assert all(claims_done(s) for s in claims), [s for s in claims if not claims_done(s)]
+    assert not any(claims_done(s) for s in fine), [s for s in fine if claims_done(s)]
+
+
+def test_check_answer_refuses_a_claim_only_before_the_commit():
+    s = "जी, आपकी मेंबरशिप बुक हो गई है।"
+    assert check_answer(s, set(), committed=False).reasons == ["claims_done:आपकी मेंबरशिप बुक हो गई है"]
+    assert check_answer(s, set(), committed=True).ok
+    assert check_answer(s, set(), committed=None).ok             # a spec with nothing that commits: not checked
+
+
+async def test_the_llm_cant_say_booked_before_the_booking():
+    a, llm, gym = await gym_agent(ABHAY, {"intent": "question"})
+    assert a.committed is False
+    await turns(a, ["हाँ", "मेरा नाम अभय है", "मसल्स बनाना"])
+    llm.written.append("जी हाँ, आपकी मेंबरशिप बुक हो गई है। आप कौन सा प्लान लेंगे?")
+    r = await turn(a, "मेरी मेंबरशिप बुक हो गई क्या")
+    g = r.step["guard"][-1]
+    assert not g["ok"] and any(x.startswith("claims_done") for x in g["reasons"])
+    assert "बुक हो गई" not in r.spoken and not a.problems
+
+
+async def test_committed_only_when_the_commit_goes_through():
+    a, _, gym = await gym_agent(ABHAY)
+    await turns(a, ["हाँ", "मेरा नाम अभय है", "मसल्स बनाना", "तीन महीने वाला, सुबह का बैच", "कल से"])
+    assert a.committed is False and gym.tools["book_membership"].done_events == {"booked"}
+    r = await turn(a, "हाँ कर दीजिए")
+    assert r.end == "booked" and a.committed is True and not a.problems     # "बुक हो गई है" said after the ok
+
+    a, _, gym = await gym_agent(ABHAY)
+    gym.tools["book_membership"].mock = [{"outcome": "error"}]             # the business's system refuses it
+    await turns(a, ["हाँ", "मेरा नाम अभय है", "मसल्स बनाना", "तीन महीने वाला, सुबह का बैच", "कल से"])
+    r = await turn(a, "हाँ कर दीजिए")
+    assert a.committed is False and "बुक हो गई" not in r.spoken
+
+
+def test_a_spec_with_nothing_that_commits_is_not_checked():
+    loan = load_spec(SPEC)                 # "आपका आवेदन जमा हो गया है" after record_consent, which isn't marked
+    assert not any(t.commits for t in loan.tools.values())
+    assert Agent(loan, None, None, "x").committed is None

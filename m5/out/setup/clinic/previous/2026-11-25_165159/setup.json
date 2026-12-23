@@ -1,0 +1,12 @@
+{
+ "ok": false,
+ "errors": [
+  "spec shape: TypeError(\"unhashable type: 'dict'\")"
+ ],
+ "warnings": [],
+ "check_rounds": 5,
+ "minutes": 6.3,
+ "requests": 7,
+ "test_calls": 0,
+ "passed": 0
+}

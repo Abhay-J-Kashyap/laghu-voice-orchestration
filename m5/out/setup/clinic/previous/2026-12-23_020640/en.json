@@ -1,0 +1,14 @@
+{
+ "greeting": "I am Laghhu, speaking from Sanjeevani Family Clinic. May I speak with you now?",
+ "ask_patient_name": "Please tell me the patient's name.",
+ "ask_patient_age": "Please tell me the patient's age.",
+ "ask_problem": "Please give a brief description of the health problem.",
+ "ask_doctor": "Which doctor would you like to see? Options are: Dr. Mehra, Dr. Khan, Dr. Iyer.",
+ "ask_appointment_time": "Please tell me a day within the next seven days and whether you prefer morning or evening.",
+ "confirm": "I will book an appointment for {patient_name} aged {patient_age} years, problem {problem}, with {doctor}, on {appointment_time}. Do you want to confirm?",
+ "done": "Your appointment has been recorded in the register and confirmed verbally on the call. Thank you.",
+ "end_emergency_outcome": "If this is an emergency, please go to the nearest hospital immediately. We cannot book over this call.",
+ "end_handover_staff": "I am connecting you to the clinic staff. Please hold for a moment.",
+ "end_refuse_reschedule": "Appointments cannot be cancelled or rescheduled on this call; please contact the clinic reception during working hours.",
+ "end_invalid_age": "The age information is not valid. Please state it again."
+}

@@ -1,0 +1,15 @@
+{
+ "greeting": "I am {agent} from {company}. May I speak with you now?",
+ "ask_age": "Please tell the patient's age in years.",
+ "ask_problem": "Briefly describe the health issue (child problem, skin/hair/nail problem, or general problem).",
+ "doctor_ambiguous": "Please choose a doctor.",
+ "ask_time": "Which day within the next seven days and morning or evening would you prefer?",
+ "confirm_booking": "I will book an appointment for {name} aged {age} years with {doctor} on {appointment_time}. Shall I confirm?",
+ "booked": "Your appointment has been booked. Thank you.",
+ "emergency_line": "If this is an emergency, please go to the nearest hospital immediately. We will not book an appointment.",
+ "goodbye_line": "Thank you, have a good day.",
+ "problem_ambiguous": "Please describe the problem again so we can select the appropriate doctor.",
+ "ask_name": "Please tell me the patient's name.",
+ "age_out_of_range": "Please provide an age between 0 and 120.",
+ "age_invalid": "Sorry, I didn't understand. Please state the age as a number."
+}

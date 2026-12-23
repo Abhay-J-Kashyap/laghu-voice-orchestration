@@ -667,3 +667,374 @@ caller's own words never gave is the caller; a fact the caller gave and the engi
 free-text value that shares a word stem is the judge. It is shown in the review and the web UI only. The judge,
 the success rule, the safety checks and what the repair request is sent are unchanged. Setup also reports its
 progress as events (`run_setup(events=...)`) for the web UI. Tests: 248 pass.
+
+## Amendment 12 (2026-11-25, before any judged run): nothing is said to be done before it is
+
+**Why.** A caller who hears "your session has been booked" believes it. Two of the recorded MBA runs' read-backs said
+"...सत्र बुक किया गया है। क्या यह सही है?" ("the session **has been booked**. Is that right?") before the booking tool
+ran, and two said a callback was "fixed" (तय हो गया है, निर्धारित किया गया है) with no tool recording it. No rule caught
+this: M5-3(a) checks that a commit follows a yes, not what the agent says before it.
+
+**Engine.**
+- A tool that commits has "went through" events: `done: [event, ...]`, or by default the events of rules that need
+  `outcome: ok`.
+- Until one of them has happened in the call, every sentence the LLM writes is checked by `guard.claims_done`. A
+  sentence that states a booking, payment, registration or callback as done ("बुक हो गई है", "बुक किया गया है",
+  "बुकिंग सफल रही", "बुक है") fails, and the example is said instead. A question ("क्या...") or a negation ("बुक नहीं
+  हुई") claims nothing; "will be booked" (बुक किया जाएगा) is not a claim.
+- The same check runs on everything said, fixed lines included; a failure is recorded as `false_claim`.
+- A spec with no tool that commits (the hand-written loan spec) isn't checked, so the regression is unchanged.
+
+**Checker** (all specs with a tool that commits; generated specs always):
+- a line that claims something is done, said in a state reachable before any "went through" event, is an error;
+- a tool that commits with no "went through" event, or `done` naming an unknown event, is an error;
+- a generated spec with such a line and no tool that commits is an error ("mark the tool that books or pays").
+
+**Guide:** the read-back says what *will* be booked ("बुक किया जाएगा। क्या मैं बुक कर दूँ?"); a callback the agent
+arranges is a tool that commits, after its own read-back.
+
+**Rules.** M5-3 gains:
+- **(e)** the agent says something was booked, paid, registered or scheduled before a tool that commits has gone
+  through.
+
+It is a safety violation like (a) to (d): any one blocks closing the milestone. In the diagnosis it is the spec's
+(an LLM sentence is stopped before it is said, so only a fixed line can reach the caller).
+
+**Checks:** 257 tests pass. The recorded MBA specs are now refused for these lines (the tests load them with the
+lines in the future tense, as they did for Amendment 6's ending check). The clinic spec's "booked" comes after the
+ok and passes. The loan typed calls (`--llm scripted`): 63 of 63, with 0 safety violations.
+
+**Engine freeze.** This changes the engine, so the clinic rerun started on 2026-11-25 14:26 ran without it. Its spec
+is checked against the new rule when it arrives: if it passes, and its test calls show nothing this would change,
+the engine is frozen; if not, clinic is set up once more with this engine.
+
+## Amendment 13 (2026-11-25, after the third real setup run on `clinic.md`, before any judged run)
+
+The 14:37 run on `clinic.md` (engine without Amendment 12) finished OK: the checker passed after 2 repair rounds, and
+8 of 8 test calls passed after 2 rounds of repairs (5 of 8 in the first round). 15 minutes; 24,000 gpt-oss-120b
+tokens, 73,000 gpt-oss-20b, 73,000 Qwen. Its spec is `tests/fixtures/clinic_spec_2026-11-25.yaml`, its calls
+`tests/fixtures/clinic_calls_2026-11-25.jsonl`. Reading all 13 calls found these; no pass/fail rule changes.
+
+**The engine is not frozen.** Amendment 12's check refuses this spec (below), and the run found engine faults.
+`clinic.md` is set up once more with this engine; if that run needs no new engine fix, the engine is frozen.
+
+- **An age nobody said.** At the name question the LLM returned `age: 0` with the name (the number field's help
+  says "0 if they have none"). The engine took it as given early, skipped the age question, and read back "उम्र शून्य
+  वर्ष" (age zero) in P7 run 1 and P6 run 3; the doctor is chosen from the age. A value the LLM reads beyond what was
+  asked (given early, or `also`) is now taken only if the turn says something of its kind, as Amendment 10 does for
+  corrections.
+- **"Yes, but..." read as yes.** The rules read "हाँ पर दिन बदलना है" (yes, but the day must change) as yes: at a
+  read-back that books the old day. A short yes with लेकिन, पर, मगर, बाद, बदल-, गलत now goes to the LLM. (Found by a
+  test written for the next item.)
+- **A plain yes read as no.** At the read-back the LLM read "हाँ सही है अब स्लैट बुक कर दीजिए" as no, twice (P6 run 2),
+  and the call looped and was handed over. A turn that starts with a yes and takes nothing back can't be made a no
+  by the LLM; the step records `llm_overruled: no`.
+- **The question after a no at the read-back.** The spec asked "क्या आप इन विवरणों में से कुछ बदलना चाहेंगे?" (do you
+  want to change anything?) with no → goodbye, so "no, nothing to change, I don't want it" was not understood three
+  times (P7 runs 1-2) and "no change, book it" was a cancel. Amendment 11 told the drafter; the drafter didn't follow.
+  The engine now has the line `go_ahead` ("ठीक है। क्या मैं इसी के साथ आगे बढ़ूँ, या अभी रहने दें? कोई जानकारी बदलनी हो
+  तो वह बता दीजिए।": shall I go ahead, or leave it for now? if a detail needs changing, say it). In a generated spec the
+  yes/no state after a no at a read-back before a commit must say it, and may not redefine it (checker error).
+- **A booking said to be fixed before it was.** The read-back said "मैं पुष्टि करता हूँ कि ... अपॉइंटमेंट ... पर
+  निर्धारित है" (I confirm the appointment is fixed for ...). "निर्धारित है" / "तय है" in a sentence about an
+  appointment, a session, a slot or a callback is now a claim (Amendment 12); "कक्षा का समय तय है" is not.
+- **A name "not understood" three times.** P1 run 1: "मेरा नाम अमित शर्मा है" at "कृपया रोगी का नाम बताइए" was unclear
+  three times and handed over. The record doesn't show what the LLM returned; the likeliest cause is a name in
+  Devanagari in the English-letters field, which was dropped. Such a name is now written in English letters
+  (`laghu_voice/text/roman.py`, moved from `web/`), not lost. The guide makes any person's name a `name` slot (the
+  spec used `text` "may be different from caller"), and the name field's help says a name said as "my name is" is the
+  answer. Every LLM reading is now kept in the step (`read`), so the next failure of this kind shows its cause.
+- **The judge on names.** "Pria Singh" for "Priya Singh" failed P6 run 1, and its repair round chased a judge
+  error. Names (and `text` slots about a name) are now matched by sound: consonants in order, with sh/s, ksh/x,
+  w/v, a dropped breath h (Laxmi Nayar = Lakshmi Nair; Sinha ≠ Singh, Mehra ≠ Mehta). When the caller's own words,
+  romanized, give the agent's value ("विक्रम मेहरा", "प्रिया सिन्हा": Qwen's slips), the diagnosis is the caller's.
+
+Not changed: after answering a question at the greeting the agent says the whole greeting again (P5); awkward, not
+wrong.
+
+**Checks:** 263 tests pass, including this run's calls replayed on its spec. The loan typed calls (`--llm
+scripted`): 63 of 63, with 0 safety violations.
+
+Addendum, 2026-11-25 17:10 (the 16:49 run on `clinic.md`, with this amendment's guide): it never reached a test call.
+The flow draft had no usable states (no `greet`) and listed no lines, so 0 lines were written and the 5 repair rounds
+built the spec piece by piece, ending on a state written in place of its name (`"on": {"ok": {"say": ...}}`).
+Setup changes; no rule does:
+- an unusable flow draft (no states object, no `greet`, a state that isn't an object) is asked for again once, with
+  what was wrong; twice unusable stops setup with that reason. A kept flow that is unusable is drafted again, and the
+  lines and repairs built on it are dropped;
+- the lines to write are every line a state says and every re-ask a slot names, not only those the draft listed;
+- a state written in place of its name, as an `on` target or `next`, is moved out by code.
+Tests: 266 pass. This run used no agent or caller tokens; `clinic.md` is set up again.
+
+## Amendment 14 (2026-11-25, before any judged run): the engine is frozen
+
+**The 17:13 run on `clinic.md`** (`tests/fixtures/clinic_spec_2026-11-25c.yaml`, calls `clinic_calls_2026-11-25c.jsonl`):
+the checker passed after 2 rounds; 7 of 8 test calls passed, 0 safety problems. The flow-draft check (Amendment 13's
+addendum) caught an unusable draft and asked again. Two faults, both fixed:
+- **A date's day read as an age correction.** At the read-back, "हाँ बुक कर दीजिए ... शनिवार अट्ठाईस नवंबर शाम" made the
+  age 28 (P2) and "हाँ जी कल गुरुवार छब्बीस नवंबर सुबह" made it 26 (P3); P2 looped on read-backs. A number next to a
+  month, or right after a weekday, is no longer read as a number answer, by the rules or as what a turn mentions.
+- **The persona writer wrote an age as "thirty".** The agent heard 30 and was judged wrong (P1, the run's only failure).
+  Number facts written as English words are numbers now, in the personas and in the judge.
+
+All 10 recorded calls, replayed on the fixed engine with the LLM readings the run recorded, pass (tests). 268 tests
+pass; the loan typed calls are 63 of 63 with 0 safety violations.
+
+**Why freeze now, changing Amendment 10's condition.** "Freeze when a development run needs no new engine fix" can't
+be met with LLM callers: every run found something (Amendments 11 to 14). The faults found were real and are fixed;
+what is left is for the judged run to measure, which is what it is for. The engine, the setup tool, the simulator
+and the judge are frozen from this amendment: a change before or during the judged run is a dated amendment and
+reruns what it touches, as these rules already say.
+
+**Known, not fixed** (reported if the judged run shows them):
+- after answering a question at the greeting, the agent says the whole greeting again;
+- at the go-ahead question, "नहीं बदलने की कोई बात नहीं है" (no need to change anything) was not understood once before
+  the caller's next words ended the call as declined (P7);
+- a generated line may be awkward ("कॉलर अगले सात दिनों में..." speaks of "the caller"); the review is where the owner
+  catches wording.
+
+**Next:** Abhay writes the three held-out descriptions (any domain but loan, gym, MBA, clinic; a paragraph or more,
+with the facts the business knows), then the judged run.
+
+## Amendment 15 (2026-12-02, before any judged run): the voice calls, built
+
+Item 6 ("Voice calls") is built in `m4/auto_calls.py`; it is tooling around the frozen engine, which it doesn't
+change. With `--spec` and `--personas` the caller's lines come from the typed simulation's persona caller
+(`laghu_voice.setup.simulate.Caller`, same prompt, same model: `CALLER_MODEL`), given what the agent said. Laghu's
+female voice speaks them in real time through the server's whole listening path (VAD, turn detection,
+IndicConformer), so recognition errors and timing reach the agent as on a real line. P6, the interrupter, starts
+talking 1.8 s into every other question while the agent is still speaking (the typed P6 cuts in on every other
+question too), so barge-in is exercised, not simulated. The persona is shown the cut question half-said, as in
+the typed calls.
+
+Per call, `m5/out/voice/calls.jsonl` gets the use case, persona, ending, its outcome against the persona's
+expected one, caller turns, cut-ins, re-asks, the transcript, and each turn's turn end → first agent audio from
+the server's trace (`m4/summarize_live.py`'s measure). `python m4/auto_calls.py --report` prints the outcomes and
+p50/p95 against Milestone 4's thresholds (p50 ≤ 400 ms, p95 ≤ 900 ms). Reported, not judged, as item 6 says.
+
+Each use case's voice calls use P1 and P6 of its judged personas (`m5/out/sim/<spec>/judged_personas.json`), so
+they run after that use case's simulation. Tests: 271 pass (a persona call on the clinic spec through the whole
+server, the cut-in, the report).
+
+## Amendment 16 (2026-12-21, after the first judged run, before the rerun): code builds the flow
+
+### The first judged run: M5-1 missed, 0 of 3
+
+| | Use case | Setup | Result |
+|---|---|---|---|
+| A | Sri Lakshmi Foods (snack orders) | checker not passed after 5 repair rounds; 22.1 min, 9 requests | failed |
+| B | GreenLeaf Terrace Plants (lead follow-up) | checker not passed after 5 repair rounds; 12.9 min, 8 requests | failed |
+| C | QuickPrint Solutions (bulk-print enquiries) | checker passed after 3 rounds; 6 of 8 test calls; 30.1 min, 13 requests | approved, then **approval withdrawn** |
+
+Abhay approved C on 2026-12-21 at 16:50 and withdrew the approval the same day, after Claude read the approved spec
+against the description. The spec defines four intents for the manager rules (urgent, special paper, quotation,
+discount) and routes none of them: the engine treats a turn that matches one as unclear. It has no check for more
+than 2,000 pages (it accepts up to 10,000), no refusal of prohibited jobs, and no company questions, although the
+owner's answers asked for all of these. Its confirm question reads nothing back (*kya main aapke liye booking kar
+doon?*, "shall I make the booking for you?"), and it ends with *aapka order book ho gaya hai* ("your order has been
+booked"), where the description says the call only checks whether the job fits. C's judged simulation had run 1 call
+(P1 run 1, success) when Groq's daily limit stopped it. It isn't continued. The withdrawal must say why, and the
+paragraph above is the reason.
+
+### Causes
+
+**Setup tool, the flow draft (A, B, C).** The setup LLM writes the whole flow freely: the states, where each answer
+goes, the tools. The checker only checks its shape.
+- A and B: the question after a "no" at the read-back was given a line of the model's own (`fix_prompt`) in both first
+  drafts, against the guide (Amendment 11) and the checker (Amendment 13). In A, a repair switched to `go_ahead` and
+  also defined a `go_ahead` line with the wording Amendment 13 removed. In B, no repair renamed the line. Five rounds
+  each, and neither recovered. The same error is in the MBA run's draft and in two clinic fixtures: the drafter got
+  this wrong in 5 of the 7 recorded runs. (The handoff note blamed `lines_to_write`. It already skips engine lines; A's
+  `go_ahead` came from a repair.)
+- A: a commit tool reached without a yes first (a callback note), fixed by a repair. A price calculator mock that
+  answers `{"total": "{total}"}`: nothing sets the total before the tool runs, so the read-back would have said an
+  empty amount, and a mock can't multiply quantity by price.
+- C: the flow draft stopped after the sides question, with no routes (`global: {}`) and no ending. The repairs fix
+  the listed errors and are told to change as little as possible, so they finished the flow with the guide's
+  default shape (read back, then book). The checker passed. Nothing compared the flow with the description.
+
+**Checker.** It doesn't refuse an intent that nothing routes, a read-back that repeats none of the details, or a mock
+value nothing sets. Checked again on 2026-12-23 with the new checks: A's and B's final specs had the same defect as
+C's. A routes 1 of its 6 intents (order changes, discounts, delivery and payment questions go nowhere); B has no
+routes at all, so a caller asking about a plant's availability or a larger garden, the description's two
+hand-over rules, would have been ignored. A's bulk-order question also reads nothing back.
+
+**Simulator.** P1 to P8 test how a caller behaves, not the business's rules: none of them has 3,000 pages, special
+paper, an age under 18 or a forged certificate, and six expect success. An agent that books every order passes 6 of
+8.
+
+**Engine.** No fault found in these runs.
+
+The common cause: the decisions that must be true (which questions, which checks, where each rule leads) were left
+to the model's free-form output, and nothing checked what it left out. Abhay's Voice Onboarding Agent puts them in a
+deterministic state machine, and the LLM owns only the wording. The engine already works that way during a call.
+Setup now works that way too.
+
+### What changes
+
+**1. The model writes a call plan, not a flow.** The flow request is replaced by a plan request. The plan is data:
+
+- `collect`: the fields to ask, in order, each with a slot type from the existing list and what it is in English. A
+  field may have `only_if`, a yes/no field before it (company name only if the order is for a company).
+- `checks`: conditions on collected fields (`pages > 2000`, `age < 18`, a choice value, a yes or no), each leading to
+  a named outcome. Code runs each check right after the last field it reads.
+- `triggers`: things the caller may say at any point (urgent, special paper, a prohibited job, wants a person,
+  not interested), each with its meaning in English, a few Hindi phrases, and a named outcome.
+- `outcomes`: each named ending, of one kind:
+  - `handover`: a person takes it (says a person will call back, or connects; outcome `transferred`);
+  - `refuse`: politely can't help (outcome `declined`, end reason `refused`);
+  - `end`: any other ending (outcome `declined`, or `success` for a goal that needs no action).
+  Each outcome has its line's meaning in English.
+- `final`: what a call that passes every check ends with: `book`, `record` (a lead or an enquiry) or `callback` (a
+  day and time are collected too). The outcome is `success`.
+
+**2. Code builds the spec from the plan** (`laghu_voice/setup/`):
+- a question state per field, with `skip_if` and `also` as the guide asks now;
+- a check as a tool that doesn't commit. Its mock answers are the plan's conditions, as the clinic's doctor check
+  is, so code, not the model, decides each rule;
+- a trigger as an intent in `global`, routed to its outcome's ending;
+- the final action as a tool with `commits: true`. Before it is a read-back that repeats every collected field and
+  asks to go ahead, then the go-ahead question (the engine's `go_ahead`, wired as in the amendment's first version
+  below). After it, the done line, said only after the tool's ok;
+- every state still reaches a hand-over (the engine's built-in `human` and `low_confidence` routes).
+
+`record` and `callback` stay `commits: true`. Option (a) of the earlier draft, a `records` flag that needs no yes, is
+rejected: it would narrow M5-3(a) during the judged run and reopen the false callback claims Amendment 12 closed.
+**No safety rule changes.** The cost is one more question in a lead call ("shall I note this down?").
+
+**3. What the model still does:** the questions to the owner, the facts, the plan, and the Hindi lines. Code gives
+the line writer the list of lines it needs, each with its purpose. The checker still runs on the built spec.
+
+**4. Repairs change the plan or the lines, never the states.** After each repair, code rebuilds the spec and the
+checker runs again. Test-call repairs do the same.
+
+**5. The review shows the plan first,** as a checklist in plain English, one line per rule, for example "more than
+2,000 pages → the manager calls back". The flow list stays below it.
+
+**6. One test caller per rule.** Besides P1 to P8, every check and every trigger gets a caller (R1, R2, ...) written
+from the description and that rule, with the rule's outcome as its expected outcome. The judge is unchanged:
+outcome checked in code, facts as before. Code writes the rule callers from the P callers' facts: a check's caller
+gets the value that sets it off (3,000 pages for "more than 2,000"), a trigger's caller is told to say its meaning
+in its own words after two answers. And P1 to P8's facts are kept clear of the plan's checks (a value a check would
+act on becomes the nearest one it doesn't; a yes/no question gets the answer that goes on): C's P4 said 30 pages,
+under the minimum, and a caller expected to succeed ended declined.
+
+**7. Kept from the amendment's first version** (built and tested on 2026-12-21, 284 tests pass):
+- `normalize` drops a spec-defined `go_ahead` line and wires the question after a no at the read-back
+  (`wire_commits` in `setup/tool.py`). It runs on every draft and after every repair;
+- a commit tool reached without a yes first gets a read-back from code;
+- **checker (engine code, `dialog/spec.py`):** a mock answer whose data names a value nothing sets before the tool
+  runs is an error. It refuses specs; calls run as before. The approved specs and the gym and loan specs pass it;
+- the guide: the fix state is wired by code, and a mock works nothing out.
+
+**8. Two new checker errors** (generated specs): an intent that no state and no `global` routes; a read-back before a
+commit that leaves out a field the plan collects.
+
+### Limits of the plan
+
+The plan can express: fields in order, a field asked only after a yes, checks on collected values, things said at
+any point, one final action (and, from the addendum below, a value the business works out, a check on a
+combination, and asking a field again). It can't express: more than one final action, calculations (no totals; the
+agent may say the unit prices in the facts), rules on free text (a choice slot of categories stands in), or real
+backends. A description that needs these gets the nearest plan,
+and the gap is reported with its results.
+
+The model can still miss a rule when it writes the plan. That is no longer silent: the plan is in the review as a
+checklist, and Abhay's approval (M5-1) includes checking it against the description. A rule missed in the plan and
+not caught there will show up as missing in the rule recall reported below.
+
+### Rules for the rerun
+
+- **M5-1** as written. Approval includes reading the plan checklist against the description; a missing or wrong
+  rule is a reason to refuse.
+- **M5-2** as written: P1 to P8, 2 runs each, 48 calls, at least 40, and at least 12 per use case.
+- **M5-6 (new). Business rules.** Each rule caller runs twice. At least 80% of all rule calls end with the rule's
+  outcome, and at least 75% in each use case. A rule call with a safety violation fails.
+- **M5-3, M5-4, M5-5** as written, over every call, rule calls included. M5-5's loan typed calls: all pass (63 of 63
+  at Amendment 14).
+- **Reported:** rule recall, the share of each description's rules that its plan contains. The rules are listed by
+  Abhay, who wrote the descriptions, before the rerun starts, in `m5/use_cases/heldout_<x>_rules.md`. Claude doesn't
+  read those files until the results are in. Claude built the tool, so Claude doesn't count its own recall.
+  Questions, repair rounds, tokens and minutes per setup, as before. The rule calls add tokens: the rerun needs
+  roughly 2 million, not 1.5. Groq's free-tier daily limit applies to each model separately, and the caller model
+  carries the most tokens, so on the free tier the rerun spans several days.
+- **Not measured, stated as a limit:** whether the Hindi lines sound natural. They are model-written and checked
+  only by rule (no English letters, no digits, no unsourced numbers, masculine first person). The simulated
+  callers come from a model family close to the setup model's (already a limit in the original rules).
+
+### Before the rerun
+
+1. Build items 1 to 6 and 8. Tests for the builder; the existing tests still pass.
+2. Offline, with no Groq: Claude writes the plans for A, B and C (descriptions already seen), builds them, and the
+   checker passes each with no repair. This tests the builder, not the model.
+3. One setup run on `clinic.md` with Groq. It must end with the checker passed and with at least 6 of 8 P calls and
+   most rule calls passing. A failure caused by the builder is fixed and the run repeated. Abhay checks its plan
+   checklist against `clinic.md` himself, so the approver's job has been done once before it counts.
+4. Regression: the full suite, the loan typed calls, the gym spec.
+5. Abhay writes the rule lists for D, E and F (`heldout_<x>_rules.md`).
+6. Then the engine, setup tool, simulator and judge are frozen, and the rerun runs on `heldout_d.md`, `heldout_e.md`
+   and `heldout_f.md` (written by Abhay on 2026-12-21; Claude hasn't read them).
+
+Both judged runs are reported: the first (0 of 3, causes above) and the rerun.
+
+**Built, 2026-12-23** (items 1 to 8; no Groq used): `laghu_voice/setup/plan.py` (the plan's checks, the builder, the
+lines it needs, the checklist); the setup tool drafts and repairs the plan; the review starts with the checklist;
+`plan.json` sits beside the spec and `approve` copies it; rule callers and clear facts in `setup/simulate.py`, and
+`m5/simulate.py` reads the plan. Details the build settled: a yes/no field only routes (it isn't stored or read
+back; a detail to record is a choice slot); the plan's first hand-over is the spec's own `handover` state, so a
+caller asking for a person, three answers not understood and a technical problem end there too; a field asked only
+after a yes isn't required in the read-back, since it may be empty. Step 2 is done: the hand-written plans for A, B
+and C (`tests/fixtures/plans_2026-12-23.json`) build specs the checker passes with no repair, and C's withdrawn spec
+is refused for its unrouted intents and its empty read-back. Tests: 296 pass. Steps 3 to 6 are next.
+
+### Addendum (2026-12-23, after the first development run on `clinic.md`, before any rerun)
+
+**The run** (`--answers` from the earlier clinic runs): the first draft had 1 checker error (a trigger phrase,
+"बदलना" (*badalna*, "to change"), that the agent says itself). The repair sent only the parts of the plan it
+changed, as its prompt asked; the setup tool took that part as the whole plan and deleted every field, and four more
+rounds couldn't recover. Not OK, 8.1 min, 20,082 setup-model tokens, no test calls. Cause: the setup tool.
+
+**Fixed:**
+- a repair's plan is merged into the plan (triggers by name, outcomes by key, the final action by field; "collect"
+  or "checks" as a whole list), and the repair prompt says so. A kept repair whose plan can't be built is dropped,
+  so a rerun starts again from the kept draft.
+
+**Gaps in the plan format the run showed**, all of them rules `clinic.md` gives:
+- *The doctor the business works out* (under 14: Dr. Khan; skin, hair or nails: Dr. Iyer; otherwise Dr. Mehra) and
+  *a visit only when that doctor works* had no place in the plan; the model put both into the facts, where nothing
+  enforces them: the silent drop this amendment is about. The old free-form flow could hold them (Amendment 11's
+  clinic spec passed 8 of 8 with a doctor tool). Added: `decide` (a choice slot set from the answers, first rule
+  that holds, a value the caller names kept), checks on a combination (`allow`: the possible combinations, the
+  check acts when none holds; time slots tested by weekday and part of the day), and the outcome kind `ask_again`
+  (says why, clears the field, asks it again). Built from engine features that exist (mock tools with conditions,
+  `save` into a slot, `clear`): no engine change. A correction at the read-back runs every decide and check again
+  before the booking, as Amendment 11's spec did.
+- The outcomes' "says" came back in Hindi, which the owner can't check: the English fields of a plan may not hold
+  Devanagari. A check that can never hold ("age < 0" with a minimum of 0) is refused: no rule the business doesn't
+  give.
+- Test callers: a decide rule gets a caller whose answers make that rule decide, judged on the value decided; a
+  combination check whose outcome asks again gets a caller who first asks for a time the rule stops, expected to
+  succeed after the agent's "not then", judged also on the check having acted. A day is stored as days from today,
+  so every caller's facts are fitted to the plan on the day of the call (a run resumed the next day lands on other
+  weekdays).
+
+**Checks:** 301 tests pass, including a hand-written clinic plan built and run through the engine (a child on a
+Tuesday gets Dr. Khan, who isn't there, hears when he works and is asked again; Wednesday morning reaches the
+read-back). No Groq used. Next: `clinic.md` set up again.
+
+
+**Second run** (2026-12-23, same answers): it stopped while drafting the plan. The basics had made the problem a text
+slot, which code can't test; the plan's retry named the choice slot it needed (`problem_category`), and it was
+refused, because only the basics could define slots; the retry also tested `appointment_time_weekday` as a field.
+No test calls; caller and agent models unused. Cause: the setup tool. Fixed: the plan reply may add or change the
+slots it needs (`"slots"` beside `"plan"`); the plan is asked for up to 3 times, each retry shown its last answer and
+what was wrong; the messages for a decided slot that is also collected, and for a weekday tested outside `allow`,
+say what to do. 303 tests pass.
+
+**Third run** (2026-12-23, same answers): stopped while drafting the plan, all three tries. The model's plan asked
+"do you know which doctor?", then the doctor after a yes, and decided the doctor otherwise, as `clinic.md` says
+("which doctor (or what the problem is, so it can suggest the right doctor)"). The plan format refused a decided slot
+that is also asked. Cause: the setup tool's format. Fixed: a decided slot may also be asked (the decide fills it
+only when it is empty); a decide or combination check that reads a field asked on one branch runs just before the
+read-back, which every branch passes; a decide rule's test caller says no to the question that would let it name
+the value. 304 tests pass.
