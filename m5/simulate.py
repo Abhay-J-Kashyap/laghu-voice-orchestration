@@ -72,8 +72,10 @@ async def main_async(a) -> None:
                       f"{rec.seconds:.0f} s; tokens agent {rec.tokens['agent']}, caller {rec.tokens['caller']}"
                       + (f"; SAFETY {v['safety']}" if v["safety"] else ""), flush=True)
     except DailyLimit as e:
-        print(f"\nGroq's daily limit was reached ({str(e)[:160]}). Run the same command again tomorrow: it resumes.")
+        print(f"\nGroq's daily limit was reached: {e}\nRun the same command again when it frees up: it resumes.")
     finally:
+        print("Groq use:\n  " + "\n  ".join(c.usage() for c in {id(x): x for x in (setup_llm, agent_llm, caller_llm)}.values()
+                                           if hasattr(c, "usage")))
         for c in {id(x): x for x in (setup_llm, agent_llm, caller_llm)}.values():
             await c.aclose()
     print("\n" + summary(rows) if rows else "no calls yet")

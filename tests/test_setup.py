@@ -1,5 +1,6 @@
 """Milestone 5: engine defaults, the new slot types, the checker, the setup tool (with a stand-in for the setup
 LLM) and the simulator's judge (with stand-ins for both LLMs). No network."""
+import asyncio
 import json
 import re
 from datetime import date
@@ -878,6 +879,47 @@ async def test_a_dropped_connection_is_tried_again():
     finally:
         paced.NET_RETRIES = old
 
+
+
+# Groq's 429 body when clinic run 4 stopped (2026-12-23), with the organization id replaced; the run printed only its
+# first 160 characters, which cut off before "requests per day".
+RPD_429 = ('HTTP 429: {"error":{"message":"Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_01abc` '
+           'service tier `on_demand` on requests per day (RPD): Limit 100, Used 100, Requested 1. Please try again in '
+           '14m24s. Need more tokens? Upgrade to Dev Tier today","type":"requests","code":"rate_limit_exceeded"}}')
+
+
+def test_the_daily_limit_says_which_limit_and_what_is_left():
+    from laghu_voice.services import paced
+    from laghu_voice.services.llm_openai import LLMError, LLMStats
+    assert paced.limit_text(RPD_429) == ("requests per day (RPD): limit 100, used 100, this request 1; Groq says try "
+                                         "again in 14m24s")
+    assert "org_01abc" not in paced.limit_text("HTTP 429: something else from org_01abc")
+
+    class Groq:
+        model = "qwen/qwen3.8-27b"
+
+        def __init__(self):
+            self.n = 0
+
+        async def complete(self, messages, stats=None, **kw):
+            self.n += 1
+            if self.n == 2:
+                raise LLMError(RPD_429, 429)
+            stats.usage = {"prompt_tokens": 90, "completion_tokens": 10}
+            stats.limits = {"x-ratelimit-limit-requests": "100", "x-ratelimit-remaining-requests": "1"}
+            return "ok"
+    llm = paced.PacedLLM(Groq())
+
+    async def go():
+        await llm.complete([{"role": "user", "content": "x"}])
+        assert llm.usage() == "qwen/qwen3.8-27b: 1 requests, 100 tokens; 1 of 100 requests left today"
+        with pytest.raises(paced.DailyLimit, match=r"qwen/qwen3.8-27b: requests per day \(RPD\): limit 100"):
+            await llm.complete([{"role": "user", "content": "x"}])
+    asyncio.run(go())
+
+
+def test_no_test_call_runs_past_twenty_caller_turns():
+    assert sim.MAX_TURNS == 20
 
 # ---------------------------------------------------------------------- the 2026-11-23 00:00 run (5 of 8)
 MBA_SPEC_C = ROOT / "tests" / "fixtures" / "mba_spec_2026-11-23.yaml"

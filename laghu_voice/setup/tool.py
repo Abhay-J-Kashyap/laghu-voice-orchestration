@@ -1235,9 +1235,11 @@ def main(argv: list[str] | None = None) -> None:
     try:
         res = asyncio.run(go())
     except DailyLimit as e:
-        raise SystemExit(f"\nGroq's daily token limit for this model was reached ({str(e)[:160]}).\nIt counts the last 24 "
-                         f"hours, so tokens free up 24 hours after they were used: check console.groq.com/settings/"
-                         f"limits. Run the same command again then; the drafting done so far is kept and reused.") from e
+        used = "\n  ".join(c.usage() for c in {id(x): x for x in (setup_llm, agent_llm, caller_llm)}.values())
+        raise SystemExit(f"\nGroq's daily limit was reached: {e}\nThis run used:\n  {used}\nIt counts the last 24 "
+                         f"hours, so requests and tokens free up 24 hours after they were used: check "
+                         f"console.groq.com/settings/limits. Run the same command again then; the drafting done so far "
+                         f"is kept and reused.") from e
     except Exception as e:                                 # noqa: BLE001 - say where the work so far is
         have = [f for f in OUTPUTS if (out / f).exists()]
         raise SystemExit(f"\nsetup stopped: {type(e).__name__}: {str(e)[:400]}\n"
@@ -1249,6 +1251,5 @@ def main(argv: list[str] | None = None) -> None:
         print(f"test calls: {res['passed']}/{res['test_calls']} passed")
     if res["errors"]:
         print("checker errors left:\n  " + "\n  ".join(res["errors"]))
-    print(f"{res['minutes']} min, {res['requests']} drafting requests; tokens used: setup model "
-          f"{setup_llm.used_total}, agent model {agent_llm.used_total}"
-          + (f", caller model {caller_llm.used_total}" if caller_llm is not setup_llm else ""))
+    print(f"{res['minutes']} min, {res['requests']} drafting requests. Groq use:\n  "
+          + "\n  ".join(c.usage() for c in {id(x): x for x in (setup_llm, agent_llm, caller_llm)}.values()))

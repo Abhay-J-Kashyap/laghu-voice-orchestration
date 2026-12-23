@@ -26,7 +26,9 @@ from ..dialog.llm import DialogLLM, parse_json
 from ..dialog.spec import FEMININE_RE, Spec
 from ..services.llm_openai import LLMStats
 
-MAX_TURNS = 30
+# No passing test call has taken more than 14 caller turns (63 calls, 2026-11-23 to 12-23); a call past 20 is stuck.
+# Each turn is one request to the caller model, which allows 100 a day (2026-12-23; was 30).
+MAX_TURNS = 20
 
 # Milestone 5's eight kinds of caller (m5/DECISION_RULES.md): how each behaves, and the outcome expected.
 KINDS = {

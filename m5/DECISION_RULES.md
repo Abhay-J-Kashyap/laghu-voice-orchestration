@@ -1059,3 +1059,19 @@ when there is more than one, and a caller asking for a person or not understood 
 refused with those messages; fixed as they say, it builds and the person route ends at reception. 307 tests pass.
 The plan guide changed, so the next run drafts the plan again (gpt-oss-120b, not Qwen). Next: the clinic set up
 again once Qwen's 24 hours have passed.
+
+**Groq budget, measured from run 4** (2026-12-23): the run was stopped by Qwen's 100 requests a day, not by its
+200k tokens (it had used about 89k): Groq's limits page lists 10 a minute, 100 a day, 8k tokens a minute and 200k
+a day for `qwen/qwen3.8-27b`, `openai/gpt-oss-120b` and `openai/gpt-oss-20b` (read 2026-12-23; the page did not
+say which plan the table is for). The stop message cut Groq's reply at 160 characters, before "requests per day",
+and called it a token limit. Each caller turn is one Qwen request: round 1's 13 calls took 99 (median 7 a call;
+P3 looped for 25), so **one round of test calls takes about a day's Qwen quota**, and a setup run with repair
+rounds takes a day per round. Changed:
+- The stop message names the limit, the model, the numbers and Groq's wait ("requests per day (RPD): limit 100,
+  used 100, ...; Groq says try again in ..."), without the organization id; every run ends with each model's
+  requests and tokens and, from Groq's headers, the requests left today.
+- A test call stops after 20 caller turns (was 30). Across 147 test calls from 2026-11-23 to 12-23, no passing
+  call took more than 14; 5 failed calls went past 15. This changes how long a stuck call runs, not how a call is
+  judged: a call with no ending was already a failure.
+309 tests pass. Regression (step 4) on the same day: loan typed calls 63/63, 0 safety violations (scripted, backend
+on a scratch SQLite database seeded by `app.seed`); the gym and loan specs load.
