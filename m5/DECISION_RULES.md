@@ -1038,3 +1038,24 @@ that is also asked. Cause: the setup tool's format. Fixed: a decided slot may al
 only when it is empty); a decide or combination check that reads a field asked on one branch runs just before the
 read-back, which every branch passes; a decide rule's test caller says no to the question that would let it name
 the value. 304 tests pass.
+
+**Fourth run** (2026-12-23, same answers): the plan passed on its second try and the checker passed with no repair
+(11 lines). 13 test callers ran (P1-P8, R1-R5): 3 succeeded (P8, R2, R3), 10 failed. Qwen's daily limit stopped
+repair round 1. Causes:
+- The plan collected a yes/no question that nothing used, "Do you want to speak to someone at the clinic?", asked
+  of every caller, with outcomes `ask_handover_yes` and `ask_handover_no` that no check named; the builder silently
+  dropped the outcomes and kept the question. Callers answered "yes, I want to talk to someone", which reads as
+  asking for a person. 9 of the 10 failures. Cause: the setup tool (a question connected to nothing was allowed).
+- A caller asking for a person went to the plan's first handover, which here was the emergency one: the caller
+  heard "This is an emergency, go to the nearest hospital". Cause: the builder's "first handover" rule.
+- The plan made the emergency a handover to reception; `clinic.md` says send the caller to a hospital and end.
+  The review checklist shows this; the owner catches it there.
+- P2 booked but was judged failed: "Sneha Varman" against "Sneha Verma". The judge's name match; not changed.
+
+Fixed (general, no Groq): a yes/no field that no check reads and no field is `only_if` is refused, and so is an
+outcome no check or trigger leads to (a name connects nothing); the plan names its `"person"` handover, needed
+when there is more than one, and a caller asking for a person or not understood goes there; a repair may change
+`person` and the `decide` list (the merge ignored `decide` before). The run 4 plan is kept as a test fixture and is
+refused with those messages; fixed as they say, it builds and the person route ends at reception. 307 tests pass.
+The plan guide changed, so the next run drafts the plan again (gpt-oss-120b, not Qwen). Next: the clinic set up
+again once Qwen's 24 hours have passed.

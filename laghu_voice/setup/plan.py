@@ -27,7 +27,10 @@ combination holds. Conditions name slots, and a time slot's <slot>_weekday (mon.
 afternoon, evening, night). Each decide and check runs as soon as everything it reads is known; a correction at the
 read-back runs them again. Outcome kinds: handover (a person takes it: transferred), refuse (declined, the call
 ends politely), end (declined, or success if it says so), ask_again (says why, then asks its field again). The
-final action (book, record or callback) commits, after a read-back of every detail and a yes.
+final action (book, record or callback) commits, after a read-back of every detail and a yes. "person" names the
+handover that a caller asking for a person (or not understood three times) goes to; it is needed when there is
+more than one handover. Every yes/no field is used (a check reads it, or fields are only_if it), and every outcome
+is reached (by a check, a trigger or "person"): a question or rule connected to nothing is refused, not dropped.
 """
 from __future__ import annotations
 
@@ -234,6 +237,29 @@ def plan_problems(plan, slots: dict) -> list[str]:
             out.append(f"trigger {n}: then {t.get('then')!r} is not one of the outcomes")
         elif (outcomes.get(t["then"]) or {}).get("kind") == "ask_again":
             out.append(f"trigger {n}: a trigger leads to an ending or a hand-over, not ask_again")
+    handovers = [k for k, o in outcomes.items() if isinstance(o, dict) and o.get("kind") == "handover"]
+    person = plan.get("person")
+    if person is not None and person not in handovers:
+        out.append(f"\"person\": {person!r} is not a handover outcome; it names the handover a caller asking for a "
+                   f"person goes to")
+    elif person is None and len(handovers) > 1:
+        out.append(f"there are {len(handovers)} handover outcomes ({', '.join(handovers)}): add \"person\": the one "
+                   f"a caller asking for a person, or not understood, goes to")
+    # a question or a rule connected to nothing changes no call: the model meant something by it, so say so
+    # rather than drop it (clinic run 4 asked every caller "do you want to speak to someone?" and used no answer)
+    checks = [c for c in plan.get("checks") or [] if isinstance(c, dict)]
+    for name, f in seen.items():
+        if f.get("yes_no") and not any(c.get("field") == name for c in checks) and \
+                not any(g.get("only_if") == name for g in seen.values()):
+            out.append(f"field {name}: a yes/no question nothing uses (no check reads it, no field is only_if it). "
+                       f"Remove it, or add the check it is for. A caller who wants a person says so; the engine "
+                       f"hands over without a question")
+    used = {c.get("then") for c in checks} | {t.get("then") for t in plan.get("triggers") or [] if isinstance(t, dict)}
+    used.add(person if person is not None else (handovers[0] if len(handovers) == 1 else None))
+    for k in outcomes:
+        if k not in used:
+            out.append(f"outcome {k}: nothing leads to it (no check or trigger has then {k!r}). Remove it, or add "
+                       f"the check or trigger it is for; an outcome's name does not connect it")
     final = plan.get("final")
     if not isinstance(final, dict) or final.get("action") not in ACTIONS:
         out.append(f"the plan's \"final\" needs \"action\": one of {', '.join(ACTIONS)}")
@@ -256,14 +282,21 @@ def _state(field: dict) -> str:
     return f"ask_{field['field']}"
 
 
+def person_outcome(plan: dict) -> str | None:
+    """The handover a caller asking for a person goes to: the plan's "person", or its only handover."""
+    if plan.get("person"):
+        return plan["person"]
+    handovers = [k for k, x in plan["outcomes"].items() if x.get("kind") == "handover"]
+    return handovers[0] if len(handovers) == 1 else None
+
+
 def outcome_state(plan: dict, name: str) -> str:
-    """The state of an outcome. The first handover is the spec's own `handover` state, so the engine's routes to a
+    """The state of an outcome. The person handover is the spec's own `handover` state, so the engine's routes to a
     person (a caller asking for one, three answers not understood, a technical problem) end there too."""
     o = plan["outcomes"].get(name) or {}
     if o.get("kind") == "ask_again":
         return f"again_{name}"
-    first = next((k for k, x in plan["outcomes"].items() if x.get("kind") == "handover"), None)
-    return "handover" if name == first else f"end_{name}"
+    return "handover" if name == person_outcome(plan) else f"end_{name}"
 
 
 def slot_fields(plan: dict, slots: dict) -> list[dict]:
@@ -572,9 +605,9 @@ def checklist(plan: dict, slots: dict) -> list[str]:
             out.append(f"If {cond} → {_outcome_text(plan, c['then'])}")
     for t in plan.get("triggers") or []:
         out.append(f"If the caller says {_en(t['means'])} (any time) → {_outcome_text(plan, t['then'])}")
-    first = next((k for k, o in plan["outcomes"].items() if o.get("kind") == "handover"), None)
-    if first:
-        out.append(f"If the caller asks for a person, or isn't understood → {_outcome_text(plan, first)}")
+    person = person_outcome(plan)
+    if person:
+        out.append(f"If the caller asks for a person, or isn't understood → {_outcome_text(plan, person)}")
     action = plan["final"]["action"]
     out.append(f"Otherwise: reads every detail back, and after a yes "
                f"{dict(book='books', record='records', callback='arranges a callback for')[action]} "

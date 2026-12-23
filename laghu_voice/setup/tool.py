@@ -214,8 +214,8 @@ class Drafter:
             'flow is right. Answer as JSON {"<section>": {"<key>": <the whole new item, or null to remove it>}} '
             'with sections among agent, knowledge, slots, lines, and "plan": {only the parts of the plan you '
             'change: "triggers": [the changed or new triggers, whole, by name; {"name": ..., "remove": true} removes '
-            'one], "outcomes": {"<name>": <the whole outcome, or null>}, "final": {the keys you change}, "collect" '
-            'or "checks": the whole new list}. A new or changed line carries its English meaning: {"lines": '
+            'one], "outcomes": {"<name>": <the whole outcome, or null>}, "final": {the keys you change}, "person": '
+            '"<handover outcome>", "collect", "decide" or "checks": the whole new list}. A new or changed line carries its English meaning: {"lines": '
             '{"<key>": {"text" or "llm"+"example": ..., "en": "..."}}}. Never add a fact or a rule the use case '
             "doesn't give. Send ONLY what you change: the reply must stay short.")
         user = (self._brief() + f"\n\n{what}:\n" + "\n".join(f"- {p}" for p in problems) +
@@ -710,8 +710,13 @@ def merge_plan(old: dict, new: dict) -> dict:
             out["outcomes"] = {k: v for k, v in merged.items() if v is not None}
         elif key == "final" and isinstance(val, dict):
             out["final"] = {**(out.get("final") or {}), **val}
-        elif key in ("collect", "checks") and isinstance(val, list):
+        elif key in ("collect", "checks", "decide") and isinstance(val, list):
             out[key] = val
+        elif key == "person":
+            if val is None:
+                out.pop("person", None)
+            elif isinstance(val, str):
+                out["person"] = val
     return out
 
 

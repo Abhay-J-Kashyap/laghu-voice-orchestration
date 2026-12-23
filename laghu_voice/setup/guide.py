@@ -11,7 +11,7 @@ The engine already provides, so don't define them unless the business needs othe
   out_of_scope, goodbye;
 - behaviour: a caller's question is answered from knowledge (no rule needed: put the answer in knowledge);
   "stop", silence, off-topic talk and answers not understood three times are handled; a caller asking for a
-  person goes to the plan's first hand-over.
+  person goes to the plan's "person" hand-over.
 
 agent: {"name": "लघु", "company": "<the company in Devanagari>", "company_en": "<the company>", "gender":
   "male", "persona": "<English: who the agent is, who it calls and why, what the call achieves, the tone>"}
@@ -62,10 +62,12 @@ nothing is a rule that they don't give.
                "phrases": ["<2 to 4 Hindi phrases a caller would say, two or more words each>"], "then": "<outcome>"}],
  "outcomes": {"<lower_case>": {"kind": "handover" | "refuse" | "end", "says": "English: what its line says",
                                "outcome": "declined" | "success" (end only), "field": "<slot>" (ask_again only)}},
+ "person": "<the handover outcome a caller asking for a person goes to>",
  "final": {"action": "book" | "record" | "callback", "what": "English: what is booked or recorded"}}
 - collect: the details to ask, in the order to ask them; each is a slot, or a yes/no question that only routes
   (it isn't stored or read back; to record an answer, make it a choice slot). A field asked only for some
-  callers has "only_if" a yes/no field, and those fields come right after it.
+  callers has "only_if" a yes/no field, and those fields come right after it. A yes/no question is there for a
+  check or for its only_if fields; never ask whether the caller wants a person (a caller who does says so).
 - A condition is {"<slot>": <option key, or a list of keys>, "<number slot>": {"lt": 14}, "<time slot>_weekday":
   ["mon", "wed"], "<time slot>_part": ["morning"]}: all must hold. Code tests choice, number and time slots only:
   for a rule on what the caller describes (a skin problem, a child's illness), collect a choice slot of categories
@@ -83,7 +85,10 @@ nothing is a rule that they don't give.
   transferred); refuse: the business can't do it (polite, ends; outcome declined); end: any other ending
   (outcome declined, or success when the business counts it as done); ask_again: says why it isn't possible (from
   the facts: when that doctor works) and asks its field again. Every "says", "means", "ask" and "what" is in
-  English: the owner reads the plan in English; code has the lines written in Hindi.
+  English: the owner reads the plan in English; code has the lines written in Hindi. An outcome is reached only
+  by a check's or a trigger's "then" (or "person"); its name connects nothing.
+- person: the handover a caller asking for a person, or not understood three times, goes to (needed when there
+  is more than one handover). Pick the ordinary one, never an emergency's.
 - final: what a call that passes every check ends with: book (an order, an appointment), record (a lead, an
   enquiry, interest) or callback (also collect a time slot for when to call). The agent reads every detail back
   and runs it only after a yes; it never computes a total."""

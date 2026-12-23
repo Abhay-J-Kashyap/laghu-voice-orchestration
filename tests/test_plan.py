@@ -357,3 +357,45 @@ def test_ask_it_if_the_caller_knows_otherwise_the_business_decides():
     spec2 = build_spec(raw2, generated=True)
     assert spec2.states["ask_visit"].on["answer"] == "decide_doctor"
     assert spec2.states["decide_doctor"].on["ok"] == "confirm"
+
+
+def test_clinic_run_4s_plan_is_sent_back_for_what_it_connected_to_nothing():
+    """Clinic run 4 (2026-12-23): the plan asked every caller "do you want to speak to someone?" and used no answer;
+    callers said yes, which reads as asking for a person, and that went to the first handover: the emergency one."""
+    run4 = json.loads((ROOT / "tests" / "fixtures" / "clinic_plan_run4_2026-12-23.json").read_text(encoding="utf-8"))
+    plan, slots = run4["plan"], run4["slots"]
+    said = " | ".join(plan_problems(plan, slots))
+    assert "field ask_handover: a yes/no question nothing uses" in said
+    assert "outcome ask_handover_yes: nothing leads to it" in said and "outcome ask_handover_no: nothing leads" in said
+    assert "there are 3 handover outcomes" in said and 'add "person"' in said
+    # the repair the messages ask for: drop the question and its outcomes, name the ordinary handover
+    fixed = copy.deepcopy(plan)
+    fixed["collect"] = [f for f in fixed["collect"] if f["field"] != "ask_handover"]
+    for k in ("ask_handover_yes", "ask_handover_no"):
+        del fixed["outcomes"][k]
+    fixed["person"] = "person_handoff"
+    assert plan_problems(fixed, slots) == []
+    src = {**copy.deepcopy(PLANS["clinic"]), "slots": slots, "plan": fixed}
+    src["lines"] = stub_lines(src)
+    raw, _ = normalize(build(src), {})
+    spec = build_spec(raw, generated=True)
+    assert spec.states["handover"].say == "end_person_handoff"         # a caller asking for a person
+    assert spec.global_["emergency"] == "end_emergency_handoff"        # only the emergency words go there
+    assert "If the caller asks for a person, or isn't understood → hand over: I will transfer you to reception." in \
+        checklist(fixed, slots)
+    assert "is not a handover outcome" in " | ".join(plan_problems({**fixed, "person": "ask_again_time"}, slots))
+
+
+def test_the_only_handover_needs_no_person_key():
+    src, raw = built("heldout_c")
+    assert "person" not in src["plan"]
+    assert build_spec(raw, generated=True).states["handover"].say == "end_manager"
+
+
+def test_a_repair_can_name_the_person_handover_and_replace_the_decide_list():
+    from laghu_voice.setup.tool import merge_plan
+    plan = copy.deepcopy(PLANS["clinic"]["plan"])
+    rules = [{"field": "doctor", "rules": [{"when": {"patient_age": {"lt": 12}}, "is": "khan"}], "otherwise": "mehra"}]
+    out = merge_plan(plan, {"person": "reception", "decide": rules})
+    assert out["person"] == "reception" and out["decide"] == rules and out["collect"] == plan["collect"]
+    assert "person" not in merge_plan(out, {"person": None})
